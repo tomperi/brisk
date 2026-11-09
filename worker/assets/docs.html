@@ -186,7 +186,10 @@ const stop = posts.subscribe({
       </p>
       <pre><code>const user = await brisk.me();
 // { email: 'sam@yourco.com', name: 'Sam', picture: '…' }
-// rejects with a 401 for signed-out visitors on a public instance</code></pre>
+// rejects with a 401 for signed-out visitors on a public instance
+
+const team = await brisk.users();
+// [{ email, name, picture?, lastSeen }, …] — everyone who has signed in</code></pre>
 
       <h2 id="ai"><a href="#ai">AI</a></h2>
       <p>
@@ -237,7 +240,14 @@ room.leave();</code></pre>
       <pre><code>brisk plugin comments list   my-site        # open feedback, as a table
 brisk plugin comments export my-site        # markdown an agent can act on
 brisk plugin comments reply  my-site &lt;id&gt; "fixed it"
-brisk plugin comments resolve my-site &lt;id&gt;</code></pre>
+brisk plugin comments resolve my-site &lt;id&gt;
+brisk plugin comments mentions              # comments that @mention you, on any site</code></pre>
+      <p>
+        Type <code>@</code> in a comment to tag a teammate; they see it in their Mentions list on
+        the dashboard. Tag <code>@claude</code> and a teammate's Claude Code session, running the
+        Brisk skill, follows the thread: it answers every new message there and can edit and
+        redeploy the site.
+      </p>
       <p>
         The comments panel lists the threads on the page (or the whole site), unread first: open one
         to read and answer its replies, resolve, reopen or delete it, or mark it unread to come back
