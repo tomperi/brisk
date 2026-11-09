@@ -455,6 +455,83 @@ td code {
   font-size: 0.88rem;
 }
 
+/* ---- mentions & people ----------------------------------------------------- */
+
+.mention-row,
+.person-row {
+  display: grid;
+  gap: 1rem;
+  align-items: baseline;
+  padding: 0.6rem 0.5rem;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.88rem;
+  transition: background 150ms ease;
+}
+
+.mention-row {
+  grid-template-columns: 0.5rem minmax(8rem, 14rem) minmax(0, 8rem) minmax(0, 1fr) 6.5rem;
+}
+
+.person-row {
+  grid-template-columns: minmax(8rem, 14rem) minmax(0, 1fr) 8rem;
+}
+
+.mention-row:hover,
+.person-row:hover {
+  background: var(--accent-soft);
+}
+
+.mention-row .name,
+.person-row .name,
+.mention-row .snippet {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mention-row .name,
+.person-row .name {
+  font-weight: 700;
+}
+
+.mention-row:not(.unread) .name {
+  font-weight: 400;
+}
+
+.mention-row .snippet {
+  color: var(--ink-dim);
+}
+
+.mention-row .dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  align-self: center;
+}
+
+.mention-row.unread .dot {
+  background: var(--accent);
+}
+
+.mention-row .meta,
+.person-row .meta {
+  color: var(--ink-dim);
+  font-size: 0.8rem;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.mention-row .by,
+.person-row .by {
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.more {
+  margin-top: 0.75rem;
+}
+
 /* ---- docs ---------------------------------------------------------------------- */
 /* `.doc` is a <main>, so it inherits the 56rem page width — same as the dashboard,
    so navigating between them doesn't shift the layout. Prose fills that full width. */
@@ -660,6 +737,31 @@ footer a {
     opacity: 1;
     padding: 0.35rem 0.75rem;
   }
+  .mention-row {
+    grid-template-columns: 0.5rem minmax(0, 1fr) auto;
+    column-gap: 0.75rem;
+    row-gap: 0;
+    padding: 0.65rem 0.25rem;
+  }
+  .mention-row .by {
+    display: none;
+  }
+  .mention-row .snippet {
+    grid-column: 2 / 4;
+    grid-row: 2;
+    font-size: 0.8rem;
+  }
+  .person-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 0.75rem;
+    row-gap: 0;
+    padding: 0.65rem 0.25rem;
+  }
+  .person-row .by {
+    grid-column: 1 / 3;
+    grid-row: 2;
+    font-size: 0.78rem;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -674,6 +776,8 @@ footer a {
   .site-row,
   .label,
   .chip,
+  .mention-row,
+  .person-row,
   #filter,
   header nav a {
     transition: none;

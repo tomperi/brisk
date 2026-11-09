@@ -49,6 +49,10 @@ export interface Reply {
   text: string;
   createdAt: string;
   reactions: Reaction[];
+  mentions: string[];
+  /** `'claude'` on a post by the Claude Code agent, else empty. */
+  agent: string;
+  onBehalfOfName: string;
 }
 
 export interface Thread {
@@ -67,6 +71,9 @@ export interface Thread {
   author: string;
   email: string;
   text: string;
+  mentions: string[];
+  agent: string;
+  onBehalfOfName: string;
   reaction: Emoji | null;
   createdAt: string;
   activityAt: string;
@@ -123,6 +130,8 @@ export const pageHref = (page: string, site: string, top: Where): string =>
   onSubdomain(top) && site !== top.site ? `/s/${site}${page}` : page;
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+const strs = (v: unknown): string[] =>
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
 const later = (a: string, b: string) => (Date.parse(b) > Date.parse(a) ? b : a);
 const statusOf = (d: StoredDoc): Status =>
   d.deleted ? 'deleted' : d.resolved ? 'resolved' : 'open';
@@ -171,6 +180,9 @@ export function buildThreads(input: {
       author: 'You',
       email: me,
       text: d.text,
+      mentions: [],
+      agent: '',
+      onBehalfOfName: '',
       reaction: null,
       createdAt: d.createdAt,
       activityAt: d.createdAt,
@@ -213,6 +225,9 @@ export function buildThreads(input: {
           author: str(d.createdBy),
           email: str(d.createdByEmail),
           text: str(d.text),
+          mentions: strs(d.mentions),
+          agent: str(d.agent),
+          onBehalfOfName: str(d.onBehalfOfName),
           reaction: parseEmoji(d.reaction),
           createdAt: d.createdAt,
           activityAt: own
@@ -227,6 +242,9 @@ export function buildThreads(input: {
               text: str(r.text),
               createdAt: r.createdAt,
               reactions: reactionsOn(r.id),
+              mentions: strs(r.mentions),
+              agent: str(r.agent),
+              onBehalfOfName: str(r.onBehalfOfName),
             })),
           reactions: reactionsOn(d.id),
           unread: status !== 'deleted' && isUnread(d, own, me, seen[d.id]),
@@ -340,6 +358,9 @@ const names = (by: readonly Person[]) => by.map((p) => p.name || p.email).join('
 export const reactionsText = (rs: readonly Reaction[]): string =>
   rs.map((r) => `${r.emoji} ×${r.by.length} (${names(r.by)})`).join(', ');
 
+const byLine = (e: { author: string; onBehalfOfName: string }) =>
+  e.onBehalfOfName ? `${e.author} via ${e.onBehalfOfName}` : e.author;
+
 export function threadMarkdown(t: Thread): string {
   const status = t.kind === 'draft' ? 'draft' : t.status;
   const id = t.kind === 'draft' ? '' : `[${t.id}] `;
@@ -349,10 +370,10 @@ export function threadMarkdown(t: Thread): string {
     ...anchorLines(t.anchor),
   ];
   if (t.textSnippet) lines.push(`- text: "${t.textSnippet}"`);
-  lines.push(`- by: ${t.author}`);
+  lines.push(`- by: ${byLine(t)}`);
   if (t.reactions.length) lines.push(`- reactions: ${reactionsText(t.reactions)}`);
   for (const r of t.replies) {
-    lines.push(`- reply (${r.author}): ${r.text}`);
+    lines.push(`- reply (${byLine(r)}): ${r.text}`);
     if (r.reactions.length) lines.push(`  - reactions: ${reactionsText(r.reactions)}`);
   }
   return lines.join('\n');

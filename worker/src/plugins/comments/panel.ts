@@ -1,5 +1,7 @@
 import type { Point, Quote } from './anchor';
 import { icon, type IconName } from './icons';
+import { claudeStatus, type MentionItem, type PickOption } from './mention-ui';
+import { CLAUDE, mentionRuns, type Person } from './mentions';
 import {
   isNewReply,
   newReplyCount,
@@ -65,6 +67,45 @@ function hueOf(key: string): number {
 
 const avatar = (name: string, key: string, draft = false) =>
   `<span class="av${draft ? ' draft' : ''}" style="--h:${hueOf(key || name)}" aria-hidden="true">${escapeHtml(initials(name))}</span>`;
+const agentAvatar = () => `<span class="av agent" aria-hidden="true">${icon('claude')}</span>`;
+
+interface Author {
+  author: string;
+  email: string;
+  agent: string;
+  onBehalfOfName: string;
+}
+const isClaude = (a: Author) => a.agent === CLAUDE;
+const authorAvatar = (a: Author, draft = false) =>
+  isClaude(a) ? agentAvatar() : avatar(a.author || a.email, a.email, draft);
+
+function authorName(a: Author): string {
+  const name = a.author || a.email;
+  if (!isClaude(a))
+    return `<span class="nm" title="${escapeHtml(a.email)}">${escapeHtml(name)}</span>`;
+  const via = a.onBehalfOfName;
+  const title = via ? `Claude Code, run by ${via}` : 'Claude Code';
+  return `<span class="nm" title="${escapeHtml(title)}">${escapeHtml(name || 'Claude')}</span>${via ? `<span class="via">via ${escapeHtml(via)}</span>` : ''}`;
+}
+
+/** Comment text with each stored mention as a chip; the viewer's own is louder. */
+export function textHtml(
+  text: string,
+  mentions: readonly string[],
+  people: readonly Person[],
+  me: string,
+): string {
+  if (!mentions.length) return escapeHtml(text);
+  const self = me.trim().toLowerCase();
+  return mentionRuns(text, mentions, people)
+    .map((r) => {
+      if (!r.mention) return escapeHtml(r.text);
+      const cls = r.mention === self ? 'mn me' : 'mn';
+      const title = r.mention === CLAUDE ? 'Claude Code' : r.mention;
+      return `<span class="${cls}" title="${escapeHtml(title)}">${escapeHtml(r.text)}</span>`;
+    })
+    .join('');
+}
 
 export const quoteHtml = (q: Quote, lost: boolean, max: number) =>
   `<p class="q"><span>“${escapeHtml(ellipsis(q.exact, max))}”</span>${lost ? '<span class="lost"> · no longer on the page</span>' : ''}</p>`;
@@ -197,7 +238,13 @@ export interface ThreadOpts {
   elsewhere: string;
   /** The thread's site when it is not the top page's, else ''. Numbers are per site. */
   site: string;
+  people?: readonly Person[];
+  /** A Claude Code session is listening on this site (`isListening`). */
+  listening?: boolean;
 }
+
+const bodyText = (e: { text: string; mentions: string[] }, o: ThreadOpts) =>
+  textHtml(e.text, e.mentions, o.people ?? [], o.me);
 
 function quickTools(t: Thread): string {
   if (t.kind === 'draft') return `<div class="tools">${ib('publish', 'Publish', 'publish')}</div>`;
@@ -243,7 +290,7 @@ function repliesHtml(t: Thread, o: ThreadOpts): string {
   return t.replies
     .map(
       (r) =>
-        `<div class="rp"><div class="row">${avatar(r.author || r.email, r.email)}<span class="nm" title="${escapeHtml(r.email)}">${escapeHtml(r.author || r.email)}</span>${timeHtml(r.createdAt)}${isNewReply(r, o.since, o.me) ? '<span class="new">New</span>' : ''}</div><p class="tx">${escapeHtml(r.text)}</p>${reactionsHtml(r.reactions, r.id, o, reactable(t))}</div>`,
+        `<div class="rp"><div class="row">${authorAvatar(r)}${authorName(r)}${timeHtml(r.createdAt)}${isNewReply(r, o.since, o.me) ? '<span class="new">New</span>' : ''}</div><p class="tx">${bodyText(r, o)}</p>${reactionsHtml(r.reactions, r.id, o, reactable(t))}</div>`,
     )
     .join('');
 }
@@ -259,12 +306,16 @@ function openFooter(t: Thread, o: ThreadOpts): string {
   if (t.kind === 'draft')
     return `<div class="acts">${btn('publish', 'Publish', { cls: 'pri', icon: 'publish' })}${btn('save-draft', 'Save')}${btn('delete', 'Discard', { cls: 'ghost push', icon: 'trash' })}</div>`;
   if (t.status === 'deleted') return '';
+  const said = claudeStatus(t, !!o.listening);
+  const agent = said
+    ? `<p class="agent-st ${said.tone}" role="status">${icon('claude')}<span>${escapeHtml(said.text)}</span></p>`
+    : '';
   const reply = `<div class="inp"><textarea rows="1" placeholder="Reply…" aria-label="Reply" data-reply="${escapeHtml(t.id)}" data-keep="reply:${escapeHtml(t.id)}"></textarea><button class="send" data-act="reply" aria-label="Send reply" title="Send (⌘↵)" disabled>${icon('send')}</button></div>`;
   const status =
     t.status === 'resolved'
       ? btn('reopen', 'Reopen', { icon: 'reopen' })
       : btn('resolve', 'Resolve', { icon: 'check' });
-  return `${reply}<div class="acts">${status}${btn('unread', 'Mark unread', { cls: 'ghost', icon: 'unread' })}${btn('delete', 'Delete', { cls: 'ghost push', icon: 'trash' })}</div>`;
+  return `${agent}${reply}<div class="acts">${status}${btn('unread', 'Mark unread', { cls: 'ghost', icon: 'unread' })}${btn('delete', 'Delete', { cls: 'ghost push', icon: 'trash' })}</div>`;
 }
 
 export function threadHtml(t: Thread, o: ThreadOpts): string {
@@ -282,13 +333,13 @@ export function threadHtml(t: Thread, o: ThreadOpts): string {
     o.surface === 'panel' && !o.open
       ? ` data-act="expand" tabindex="0" role="button" aria-expanded="false" aria-label="${escapeHtml(`${t.unread ? 'Unread. ' : ''}${t.author}${t.reaction ? ` reacted ${t.reaction}` : `: ${ellipsis(t.text, 80)}`}`)}"`
       : '';
-  const head = `<div class="row"${toggle}>${avatar(t.author || t.email, t.email, t.kind === 'draft')}<span class="nm" title="${escapeHtml(t.email)}">${escapeHtml(t.author || t.email)}</span>${statusTag(t)}${timeHtml(t.createdAt)}<span class="num">${o.site ? `${escapeHtml(o.site)} ` : ''}#${t.num}</span>${t.unread ? '<span class="dot" role="img" aria-label="Unread"></span>' : ''}</div>`;
+  const head = `<div class="row"${toggle}>${authorAvatar(t, t.kind === 'draft')}${authorName(t)}${statusTag(t)}${timeHtml(t.createdAt)}<span class="num">${o.site ? `${escapeHtml(o.site)} ` : ''}#${t.num}</span>${t.unread ? '<span class="dot" role="img" aria-label="Unread"></span>' : ''}</div>`;
   const said = t.reaction
     ? `<div class="rxq"><span class="rxe" role="img" aria-label="Reacted ${t.reaction}">${t.reaction}</span>${anchorHtml(t, o.lost, o.open)}</div>`
     : anchorHtml(t, o.lost, o.open) +
       (t.kind === 'draft' && o.open
         ? `<div class="field"><textarea data-draft="${id}" data-keep="draft:${id}" aria-label="Edit draft"></textarea></div>`
-        : `<p class="tx">${escapeHtml(t.text)}</p>`);
+        : `<p class="tx">${bodyText(t, o)}</p>`);
   const body = `<div class="bd">${said}${reactionsHtml(t.reactions, t.id, o, reactable(t))}${o.open ? '' : collapsedMeta(t, o)}</div>`;
   const tools = o.surface === 'panel' && !o.open ? quickTools(t) : '';
   const open = o.open ? `${repliesHtml(t, o)}${openFooter(t, o)}` : '';
@@ -355,13 +406,64 @@ function groupHead(g: PageGroup, site: string): string {
   return `<button class="grp" data-act="goto-page" data-v="${escapeHtml(g.page)}" data-site="${escapeHtml(g.site)}" title="Go to ${escapeHtml(g.page)}">${icon('page')}<span>${escapeHtml(where + g.page)}</span>${icon('arrow')}</button>`;
 }
 
+export const CLAUDE_PICK_NOTE = "Replies here while a teammate's Claude Code session listens";
+
+/** The @ picker's rows. `index` is the highlighted one. */
+export const pickerHtml = (options: readonly PickOption[], index: number) =>
+  options
+    .map((o, i) => {
+      const [av, name, sub] =
+        o.kind === 'claude'
+          ? [agentAvatar(), 'Claude', CLAUDE_PICK_NOTE]
+          : [
+              avatar(o.person.name || o.person.email, o.person.email),
+              o.person.name || o.person.email,
+              o.person.email,
+            ];
+      return `<div class="po${i === index ? ' on' : ''}${o.kind === 'claude' ? ' agent' : ''}" role="option" id="mp-${i}" aria-selected="${i === index}" data-act="pick-mention" data-v="${i}">${av}<span class="pn"><b>${escapeHtml(name)}</b><small>${escapeHtml(sub)}</small></span></div>`;
+    })
+    .join('');
+
+/** The Mentions tab: comments that tag the viewer, on every site. `null` while
+ *  the first fetch is in flight. */
+export function mentionsHtml(items: readonly MentionItem[] | null, site: string): string {
+  if (!items) return '<div class="empty">Loading mentions…</div>';
+  if (!items.length)
+    return `<div class="empty"><div class="ring">${icon('at')}</div><strong>No mentions yet</strong>When a teammate writes @ and your name in a comment, it shows up here.</div>`;
+  return items
+    .map((m) => {
+      const where = m.site === site ? m.page || '/' : `${m.site}${m.page || '/'}`;
+      const label = `${m.unread ? 'Unread. ' : ''}${m.author} on ${where}: ${ellipsis(m.text, 80)}`;
+      return `<article class="th mr${m.unread ? '' : ' read'}" data-act="open-mention" data-v="${escapeHtml(m.threadId)}" data-site="${escapeHtml(m.site)}" tabindex="0" role="button" aria-label="${escapeHtml(label)}"><div class="row">${avatar(m.author || m.email, m.email)}<span class="nm" title="${escapeHtml(m.email)}">${escapeHtml(m.author || m.email)}</span>${m.site === site ? '' : `<span class="site" title="${escapeHtml(m.site)}">${escapeHtml(m.site)}</span>`}${timeHtml(m.createdAt)}${m.unread ? '<span class="dot push" role="img" aria-label="Unread"></span>' : ''}</div><div class="bd"><p class="tx">${escapeHtml(m.text)}</p><p class="meta">${icon('page')}<span>${escapeHtml(m.page || '/')}</span></p></div></article>`;
+    })
+    .join('');
+}
+
+export interface MentionsTab {
+  on: boolean;
+  unread: number;
+  items: readonly MentionItem[] | null;
+}
+
 export function panelHtml(
   view: PanelView,
   state: PanelState,
-  ctx: { site: string; picking: boolean; drafts: number; thread: (t: Thread) => ThreadOpts },
+  ctx: {
+    site: string;
+    picking: boolean;
+    drafts: number;
+    thread: (t: Thread) => ThreadOpts;
+    mentions?: MentionsTab | null;
+  },
 ): string {
-  const tab = (s: Scope, label: string) =>
-    `<button class="tab${state.scope === s ? ' on' : ''}" role="tab" aria-selected="${state.scope === s}" data-act="scope" data-v="${s}">${label} <span class="n">${view.scopeCounts[s]}</span></button>`;
+  const m = ctx.mentions;
+  const tab = (s: Scope, label: string) => {
+    const on = !m?.on && state.scope === s;
+    return `<button class="tab${on ? ' on' : ''}" role="tab" aria-selected="${on}" data-act="scope" data-v="${s}">${label} <span class="n">${view.scopeCounts[s]}</span></button>`;
+  };
+  const mentionsTab = m
+    ? `<button class="tab${m.on ? ' on' : ''}" role="tab" aria-selected="${m.on}" data-act="mentions-tab">Mentions <span class="n${m.unread ? ' hot' : ''}">${m.unread}</span></button>`
+    : '';
   const chip = (f: Filter) =>
     `<button class="chip${state.filter === f ? ' on' : ''}" aria-pressed="${state.filter === f}" data-act="filter" data-v="${f}">${FILTER_LABEL[f]} <span class="n">${view.filterCounts[f]}</span></button>`;
   const archived: Filter = state.filter === 'deleted' ? 'deleted' : 'resolved';
@@ -389,10 +491,14 @@ export function panelHtml(
       ? `<button class="btn" data-act="pick">Cancel</button><span class="hint">Click the page to place it · Esc</span>`
       : `<button class="btn pri" data-act="pick">${icon('plus')}Comment</button><button class="btn" data-act="page-comment">${icon('page')}On this page</button>`
   }</div>
-<div class="tabs" role="tablist">${tab('page', 'This page')}${tab('site', 'All pages')}</div>
-<div class="flt">${chip('unread')}${chip('open')}<button class="stat${statOn ? ' on' : ''}" data-act="status-menu" aria-haspopup="menu">${FILTER_LABEL[archived]} ${view.filterCounts[archived]}${icon('chev')}</button></div>
+<div class="tabs" role="tablist">${tab('page', 'This page')}${tab('site', 'All pages')}${mentionsTab}</div>
+${
+  m?.on
+    ? `<div class="list">${mentionsHtml(m.items, ctx.site)}</div>`
+    : `<div class="flt">${chip('unread')}${chip('open')}<button class="stat${statOn ? ' on' : ''}" data-act="status-menu" aria-haspopup="menu">${FILTER_LABEL[archived]} ${view.filterCounts[archived]}${icon('chev')}</button></div>
 <div class="list">${drafts}${list}${hidden}</div>
-${footerHtml(ctx.drafts)}`;
+${footerHtml(ctx.drafts)}`
+}`;
 }
 
 export type MenuItem =

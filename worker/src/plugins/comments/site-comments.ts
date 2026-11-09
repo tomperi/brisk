@@ -1,5 +1,6 @@
 import { anchorFields, anchorOfRecord } from './anchor';
 import { seenDocId } from './inbox';
+import { CLAUDE } from './mentions';
 import { buildThreads, type Draft, type StoredDoc, type Thread } from './threads';
 
 type Handlers = {
@@ -41,16 +42,22 @@ export interface SiteComments {
   refresh(): Promise<void>;
   /** The realtime feed. A change of source re-reads once; null = none. */
   listen(sdk: Brisk | null): void;
+  /** Whether a realtime feed is on. */
+  live(): boolean;
+  /** The Claude listen loop's last heartbeat on this site, if any. */
+  beat(): StoredDoc | undefined;
+  readBeat(): Promise<void>;
 }
 
 const COLLECTION = '_plugin:comments';
 const SEEN = '_plugin:comments:seen';
+const AGENT = '_plugin:comments:agent';
 
 /** `changed` fires when server data or a read-state write lands; draft edits
  *  are the caller's own, so it renders after them itself. */
 export function siteComments(
   site: string,
-  ctx: { me: Promise<Me | null>; changed: () => void },
+  ctx: { me: Promise<Me | null>; changed: () => void; created?: (d: StoredDoc) => void },
 ): SiteComments {
   const headers = { 'x-brisk-site': site };
   const draftsKey = storageKey(site, 'drafts');
@@ -71,6 +78,17 @@ export function siteComments(
   let source: Brisk | null | undefined;
   let unsubscribe: (() => void)[] = [];
   const publishing = new Map<string, Promise<StoredDoc | null>>();
+  let beat: StoredDoc | undefined;
+  const applyBeat = (doc: StoredDoc | undefined) => {
+    beat = doc;
+    ctx.changed();
+  };
+  /** A list, not `GET /claude`: with no session ever started there is no doc. */
+  const readBeat = async () => {
+    const res = await fetch(`/api/db/${AGENT}?limit=50`, { headers });
+    if (!res.ok) throw new Error(`agent heartbeat: ${res.status}`);
+    applyBeat(((await res.json()) as { docs: StoredDoc[] }).docs.find((d) => d.id === CLAUDE));
+  };
 
   const readComments = async () => {
     const res = await fetch(`/api/db/${COLLECTION}?limit=500&sort=-created`, { headers });
@@ -133,6 +151,7 @@ export function siteComments(
     console.warn('[comments] comments unavailable:', err),
   );
   void readSeen();
+  readBeat().catch((err: unknown) => console.warn('[comments] Claude status unavailable:', err));
 
   return {
     site,
@@ -204,6 +223,7 @@ export function siteComments(
             onCreate: (d) => {
               published = [d, ...published.filter((p) => p.id !== d.id)];
               ctx.changed();
+              ctx.created?.(d);
             },
             onUpdate: (d) => {
               published = published.map((p) => (p.id === d.id ? d : p));
@@ -215,9 +235,17 @@ export function siteComments(
             },
           }),
           sdk.db.collection(SEEN).subscribe({ onCreate: applySeen, onUpdate: applySeen }),
+          sdk.db.collection(AGENT).subscribe({
+            onCreate: (d) => d.id === CLAUDE && applyBeat(d),
+            onUpdate: (d) => d.id === CLAUDE && applyBeat(d),
+            onDelete: (id) => id === CLAUDE && applyBeat(undefined),
+          }),
         ];
       }
       if (!first) void refresh();
     },
+    live: () => !!source,
+    beat: () => beat,
+    readBeat,
   };
 }

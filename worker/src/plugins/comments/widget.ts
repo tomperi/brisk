@@ -16,10 +16,27 @@ import {
 } from './anchor';
 import { icon } from './icons';
 import {
+  claudeListening,
+  COMPOSE_NOT_LISTENING,
+  insertMention,
+  mentionHref,
+  mentionQuery,
+  parseMentionItems,
+  pickOptions,
+  staleIn,
+  takeDeepLink,
+  tagsClaude,
+  unreadMentionCount,
+  type MentionItem,
+  type PickOption,
+} from './mention-ui';
+import { CLAUDE, followedByClaude, handleFor, type Person } from './mentions';
+import {
   escapeHtml,
   menuHead,
   menuHtml,
   panelHtml,
+  pickerHtml,
   quickBarHtml,
   quoteHtml,
   spotName,
@@ -44,6 +61,7 @@ import {
   type Filter,
   type PanelState,
   type RankOf,
+  type StoredDoc,
   type Thread,
 } from './threads';
 
@@ -54,6 +72,12 @@ import {
   // A framed page is part of the page around it, so only the top page gets one.
   if (marker.__briskComments || window.self !== window.top) return;
   marker.__briskComments = true;
+
+  // Dropped before any page identity is read, so the page matches its comments.
+  const deep = takeDeepLink(location.search);
+  if (deep.search !== location.search)
+    history.replaceState(history.state, '', location.pathname + deep.search + location.hash);
+  const linked = deep.id;
 
   const recall = (k: string) => localStorage.getItem(storageKey(SITE, k));
   const remember = (k: string, v: string) => localStorage.setItem(storageKey(SITE, k), v);
@@ -90,7 +114,10 @@ import {
   /** The SiteComments of the site that owns `x`; every read and write goes through it. */
   const on = (x: { site: string }): SiteComments => {
     let s = sites.get(x.site);
-    if (!s) sites.set(x.site, (s = siteComments(x.site, { me: whoAmI, changed: () => render() })));
+    if (!s) {
+      const created = (d: StoredDoc) => void (mentionsMe(d) && refreshMentions());
+      sites.set(x.site, (s = siteComments(x.site, { me: whoAmI, changed: () => render(), created })));
+    }
     return s;
   };
   let threads: Thread[] = [];
@@ -98,11 +125,90 @@ import {
   const allDrafts = () => shown.sites.flatMap((site) => on({ site }).drafts());
   const draftById = (id: string | undefined) => allDrafts().find((d) => d.id === id);
 
+  let people: Person[] = [];
+  let peopleLoad: Promise<void> | null = null;
+  const loadPeople = () =>
+    (peopleLoad ??= fetch('/api/users')
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`/api/users: ${res.status}`);
+        people = ((await res.json()) as { users?: Person[] }).users ?? [];
+        render();
+        if (pick) updatePicker(pick.ta);
+      })
+      .catch((err: unknown) => console.warn('[comments] people unavailable:', err)));
+  const hasMentions = (t: Thread) =>
+    t.mentions.length > 0 || t.replies.some((r) => r.mentions.length > 0);
+
+  /** Sites in view where a Claude Code session is listening, from each site's heartbeat. */
+  let listening = new Set<string>();
+  let staleTimer: ReturnType<typeof setTimeout> | undefined;
+  function updateListening(v: View) {
+    clearTimeout(staleTimer);
+    const now = Date.now();
+    listening = new Set(v.sites.filter((site) => claudeListening(on({ site }).beat(), now)));
+    const lefts = v.sites
+      .map((site) => staleIn(on({ site }).beat(), now))
+      .filter((n): n is number => n !== null);
+    if (lefts.length) staleTimer = setTimeout(render, Math.min(...lefts) + 50);
+  }
+
+  /** null until the first `mentions` fetch lands; the Mentions UI stays hidden till then. */
+  let mentionItems: MentionItem[] | null = null;
+  let mentionsGone = false;
+  let mentionsView = recall('view') === 'mentions';
+  let mentionsAt = 0;
+  async function refreshMentions() {
+    if (!me.email || mentionsGone) return;
+    mentionsAt = Date.now();
+    try {
+      const res = await fetch('/api/plugins/comments/actions/mentions', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ args: {} }),
+      });
+      if (res.status === 404) mentionsGone = true;
+      if (!res.ok) throw new Error(`mentions: ${res.status}`);
+      mentionItems = parseMentionItems(((await res.json()) as { result: unknown }).result);
+      render();
+    } catch (err) {
+      console.warn('[comments] mentions unavailable:', err);
+    }
+  }
+  const mentionsMe = (d: StoredDoc) =>
+    Array.isArray(d.mentions) &&
+    d.mentions.includes(me.email.trim().toLowerCase()) &&
+    String(d.createdByEmail ?? '').toLowerCase() !== me.email.trim().toLowerCase();
+  const clearMention = (site: string, threadId: string) => {
+    mentionItems =
+      mentionItems?.map((m) =>
+        m.site === site && m.threadId === threadId ? { ...m, unread: false } : m,
+      ) ?? null;
+  };
+  void whoAmI.then((who) => who && refreshMentions());
+
+  let siteUrls: Promise<Map<string, string>> | null = null;
+  const siteUrl = async (name: string): Promise<string | undefined> => {
+    siteUrls ??= fetch('/api/sites').then(async (res) => {
+      if (!res.ok) throw new Error(`/api/sites: ${res.status}`);
+      const { sites } = (await res.json()) as { sites: { name: string; url: string }[] };
+      return new Map(sites.map((x) => [x.name, x.url]));
+    });
+    try {
+      return (await siteUrls).get(name);
+    } catch (err) {
+      siteUrls = null;
+      console.warn('[comments] site list unavailable:', err);
+      return undefined;
+    }
+  };
+
   async function writeSeen(id: string, stamp: string) {
     const t = threadById(id);
     if (!t || t.kind === 'draft') return;
     try {
       await on(t).markSeen(id, stamp);
+      if (stamp) clearMention(t.site, id);
+      else void refreshMentions();
     } catch {
       toast(stamp ? 'Could not mark it read' : 'Could not mark it unread');
     }
@@ -326,12 +432,14 @@ import {
       <div class="fab" id="fab" role="toolbar" aria-label="Comments">
         <button class="ib" data-act="pick" aria-label="New comment" data-tip="New comment">${icon('comment')}</button>
         <button class="ib" data-act="panel" aria-label="Comments panel" data-tip="Comments">${icon('panel')}<span class="badge" id="badge" hidden></span></button>
+        <button class="ib" data-act="mentions" id="mbtn" aria-label="Mentions" data-tip="Mentions" hidden>${icon('at')}<span class="badge" id="mbadge" hidden></span></button>
         <span class="sep" aria-hidden="true"></span>
         <button class="ib" data-act="min" aria-label="Minimize" data-tip="Minimize">${icon('minimize')}</button>
       </div>
       <button class="nub" id="nub" data-act="restore" aria-label="Show comments" data-tip="Comments"></button>
       <div class="qbar" id="qbar" role="toolbar" aria-label="Comment or react"></div>
       <div class="menu" id="menu" role="menu"></div>
+      <div class="mpick" id="mpick" role="listbox" aria-label="Tag someone"></div>
       <div class="toast" id="toast" role="status"></div>
     </div>`;
   const $ = (id: string) => root.getElementById(id)!;
@@ -342,6 +450,9 @@ import {
     panelEl = $('panel'),
     fab = $('fab'),
     badge = $('badge'),
+    mbtn = $('mbtn'),
+    mbadge = $('mbadge'),
+    picker = $('mpick'),
     nub = $('nub'),
     menu = $('menu'),
     qbar = $('qbar'),
@@ -749,6 +860,7 @@ import {
     requestAnimationFrame(() => pop.classList.add('in'));
   }
   function closePop() {
+    if (pick && pop.contains(pick.ta)) closePicker();
     const wasShowing = pop.classList.contains('show');
     pop.classList.remove('in');
     popCloseTimer = setTimeout(() => pop.classList.remove('show'), 160);
@@ -864,6 +976,8 @@ import {
     surface,
     elsewhere: rankOf(t) >= 0 ? '' : t.page,
     site: t.site === SITE ? '' : t.site,
+    people,
+    listening: listening.has(t.site),
   });
 
   function openThreadPop(t: Thread, at: DOMRect) {
@@ -872,6 +986,100 @@ import {
     armed = null;
     if (t.unread) markRead(t.id);
     render();
+  }
+
+  // ---- @ picker -------------------------------------------------------------
+  let pick: {
+    ta: HTMLTextAreaElement;
+    start: number;
+    options: PickOption[];
+    index: number;
+  } | null = null;
+
+  function closePicker() {
+    if (!pick) return;
+    pick.ta.removeAttribute('aria-activedescendant');
+    pick = null;
+    picker.classList.remove('show');
+    picker.innerHTML = '';
+  }
+  function placePicker() {
+    if (!pick) return;
+    const box = (pick.ta.closest('.inp, .field') ?? pick.ta).getBoundingClientRect();
+    const w = Math.min(320, Math.max(240, box.width));
+    picker.style.width = `${w}px`;
+    const h = picker.offsetHeight;
+    const below = box.bottom + 4 + h <= innerHeight - 8;
+    picker.style.top = `${below ? box.bottom + 4 : Math.max(8, box.top - 4 - h)}px`;
+    picker.style.left = `${Math.min(Math.max(8, box.left), innerWidth - w - 8)}px`;
+  }
+  function drawPicker() {
+    if (!pick) return;
+    picker.innerHTML = pickerHtml(pick.options, pick.index);
+    picker.classList.add('show');
+    pick.ta.setAttribute('aria-activedescendant', `mp-${pick.index}`);
+    placePicker();
+    const on = picker.querySelector<HTMLElement>('.po.on');
+    if (!on) return;
+    const top = on.offsetTop;
+    const bottom = top + on.offsetHeight;
+    if (top < picker.scrollTop) picker.scrollTop = top;
+    else if (bottom > picker.scrollTop + picker.clientHeight)
+      picker.scrollTop = bottom - picker.clientHeight;
+  }
+  function updatePicker(ta: HTMLTextAreaElement) {
+    const q =
+      ta.selectionStart === ta.selectionEnd ? mentionQuery(ta.value, ta.selectionStart) : null;
+    if (!q) return closePicker();
+    void loadPeople();
+    const options = pickOptions(q.query, people, me.email);
+    if (!options.length) return closePicker();
+    const kept = pick?.ta === ta && pick.start === q.start ? pick.index : 0;
+    if (pick && pick.ta !== ta) closePicker();
+    pick = { ta, start: q.start, options, index: Math.min(kept, options.length - 1) };
+    drawPicker();
+  }
+  function choosePick(i: number) {
+    const o = pick?.options[i];
+    if (!pick || !o) return;
+    const ta = pick.ta;
+    const handle = o.kind === 'claude' ? CLAUDE : handleFor(o.person.email, people);
+    const next = insertMention(ta.value, pick.start, ta.selectionStart, handle);
+    closePicker();
+    ta.value = next.text;
+    ta.focus();
+    ta.setSelectionRange(next.caret, next.caret);
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  /** Picker keys win over every other handler while it is open. */
+  function pickerKey(e: KeyboardEvent): boolean {
+    if (!pick || e.isComposing || e.composedPath()[0] !== pick.ta) return false;
+    const n = pick.options.length;
+    const plain = !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      pick.index = (pick.index + (e.key === 'ArrowDown' ? 1 : -1) + n) % n;
+      drawPicker();
+    } else if ((e.key === 'Enter' || e.key === 'Tab') && plain) choosePick(pick.index);
+    else if (e.key === 'Escape') closePicker();
+    else return false;
+    e.preventDefault();
+    e.stopPropagation();
+    return true;
+  }
+
+  function updateHint(ta: HTMLTextAreaElement) {
+    const box = ta.closest('.inp, .field');
+    if (!box) return;
+    const next = box.nextElementSibling;
+    const hint = next?.classList.contains('chint') ? next : null;
+    const site = threadById(ta.dataset.reply)?.site ?? SITE;
+    const show = !listening.has(site) && tagsClaude(ta.value, people);
+    if (show && !hint)
+      box.insertAdjacentHTML(
+        'afterend',
+        `<p class="chint" role="status">${icon('claude')}<span>${escapeHtml(COMPOSE_NOT_LISTENING)}</span></p>`,
+      );
+    else if (!show && hint) hint.remove();
   }
 
   function redraw(container: HTMLElement, html: string) {
@@ -890,11 +1098,15 @@ import {
       const send = ta.parentElement?.querySelector<HTMLButtonElement>('.send');
       if (send) send.disabled = !ta.value.trim();
       autogrow(ta);
+      updateHint(ta);
       if (ta.dataset.keep === focusKey) {
         ta.focus();
         if (sel) ta.setSelectionRange(sel[0], sel[1]);
+        if (pick && !pick.ta.isConnected) pick.ta = ta;
       }
     }
+    if (pick && !pick.ta.isConnected) closePicker();
+    else if (pick) drawPicker();
   }
 
   async function sendReply(id: string) {
@@ -1371,6 +1583,8 @@ import {
     shown = view();
     syncSites(shown);
     threads = shown.sites.flatMap((site) => on({ site }).threads());
+    updateListening(shown);
+    if (!peopleLoad && threads.some(hasMentions)) void loadPeople();
     if (panel.expanded && !threadById(panel.expanded.id)) panel.expanded = null;
     renderPins();
     paint();
@@ -1431,6 +1645,11 @@ import {
         picking,
         drafts: allDrafts().length,
         thread: (t) => threadOpts(t, 'panel'),
+        mentions: mentionItems && {
+          on: mentionsView,
+          unread: unreadMentionCount(mentionItems),
+          items: mentionItems,
+        },
       }),
     );
   }
@@ -1448,7 +1667,8 @@ import {
     if (!open) {
       panel.expanded = null;
       armed = null;
-    }
+      if (pick && panelEl.contains(pick.ta)) closePicker();
+    } else void refreshMentions();
     panelEl.classList.toggle('open', open);
     layer.classList.toggle('panel-open', open);
     applyDock();
@@ -1464,9 +1684,15 @@ import {
     render();
   }
 
+  function setMentionsView(on: boolean) {
+    mentionsView = on;
+    remember('view', on ? 'mentions' : 'threads');
+  }
+
   function expand(id: string) {
     const t = threadById(id);
     if (!t) return;
+    setMentionsView(false);
     if (t.kind === 'published' && !matches(t, panel.filter, null)) setFilter(t.status);
     if (panel.scope === 'page' && rankOf(t) < 0) {
       panel.scope = 'site';
@@ -1590,11 +1816,22 @@ import {
   // reopen. Shift+C fully hides everything (bubble included) for clean shots.
   function updateBadges() {
     const unread = threads.filter((t) => t.unread && rankOf(t) >= 0).length;
+    const tagged = mentionItems ? unreadMentionCount(mentionItems) : 0;
     badge.hidden = unread === 0;
     badge.textContent = String(unread);
+    mbtn.hidden = !mentionItems;
+    mbadge.hidden = tagged === 0;
+    mbadge.textContent = String(tagged);
+    mbtn.setAttribute('data-tip', tagged ? plural(tagged, 'unread mention') : 'Mentions');
     nub.classList.toggle('has', unread > 0);
-    nub.innerHTML = unread > 0 ? String(unread) : icon('comment');
-    nub.setAttribute('data-tip', unread > 0 ? `${plural(unread, 'unread comment')}` : 'Comments');
+    nub.innerHTML =
+      (unread > 0 ? String(unread) : icon('comment')) +
+      (tagged ? `<span class="badge">@${tagged}</span>` : '');
+    const tip = [
+      unread ? plural(unread, 'unread comment') : '',
+      tagged ? plural(tagged, 'unread mention') : '',
+    ].filter(Boolean);
+    nub.setAttribute('data-tip', tip.join(' · ') || 'Comments');
   }
   function setCollapsed(on: boolean) {
     collapsed = on;
@@ -1623,6 +1860,48 @@ import {
     render();
   };
 
+  /** Opens a thread on this screen in the panel, showing the widget if it was hidden. */
+  function showThread(t: Thread) {
+    if (hidden) {
+      hidden = false;
+      remember('hidden', '0');
+      applyHidden();
+    }
+    if (collapsed) setCollapsed(false);
+    if (!panel.open) setPanelOpen(true);
+    expand(t.id);
+    if (rankOf(t) < 0) return;
+    // A route renders its markup after the URL changes.
+    let tries = 0;
+    const reveal = () => {
+      const live = threadById(t.id);
+      if (!live) return;
+      if (live.anchor.kind !== 'page' && !targetOf(live) && ++tries < 15) setTimeout(reveal, 100);
+      else revealOnPage(live);
+    };
+    reveal();
+  }
+
+  /** Goes to the page a thread is on, where the widget opens it. */
+  function goToPage(t: Thread) {
+    // The widget on that page reads it under its own site.
+    localStorage.setItem(storageKey(t.site, 'goto'), t.id);
+    // A route change keeps this document, so it never boots to read the key.
+    goto = t.id;
+    location.assign(pageHref(t.page, t.site, topWhere()));
+  }
+
+  async function openMention(site: string, threadId: string) {
+    const item = mentionItems?.find((m) => m.site === site && m.threadId === threadId);
+    if (!item) return;
+    const t = threads.find((x) => x.site === site && x.id === threadId);
+    if (t && rankOf(t) >= 0) return showThread(t);
+    if (t?.page) return goToPage(t);
+    const url = await siteUrl(site);
+    if (url) location.assign(mentionHref(item, url));
+    else toast('Could not find that site');
+  }
+
   const idOf = (el: HTMLElement) => el.closest<HTMLElement>('[data-id]')?.dataset.id ?? '';
   const commands: Record<string, (el: HTMLElement) => void> = {
     pin: (el) => {
@@ -1634,14 +1913,7 @@ import {
     expand: (el) => {
       const t = threadById(idOf(el));
       if (!t) return;
-      if (t.page && rankOf(t) < 0) {
-        // The widget on that page reads it under its own site.
-        localStorage.setItem(storageKey(t.site, 'goto'), t.id);
-        // A route change keeps this document, so it never boots to read the key.
-        goto = t.id;
-        location.assign(pageHref(t.page, t.site, topWhere()));
-        return;
-      }
+      if (t.page && rankOf(t) < 0) return goToPage(t);
       expand(t.id);
       revealOnPage(t);
     },
@@ -1650,8 +1922,26 @@ import {
       panel.scope = parseScope(el.dataset.v ?? null);
       remember('scope', panel.scope);
       panel.expanded = null;
+      setMentionsView(false);
       render();
     },
+    'mentions-tab': () => {
+      setMentionsView(true);
+      panel.expanded = null;
+      armed = null;
+      render();
+      void refreshMentions();
+    },
+    mentions: () => {
+      setMentionsView(true);
+      panel.expanded = null;
+      if (panel.open) {
+        render();
+        void refreshMentions();
+      } else setPanelOpen(true);
+    },
+    'open-mention': (el) => void openMention(el.dataset.site ?? '', el.dataset.v ?? ''),
+    'pick-mention': (el) => choosePick(Number(el.dataset.v)),
     filter: (el) => setFilter(parseFilter(el.dataset.v ?? null)),
     'status-menu': (el) => toggleMenu(statusItems, el),
     'more-menu': (el) => toggleMenu(commandItems(true), el, commandHead),
@@ -1772,7 +2062,7 @@ import {
   // Pressing Comment or the quick bar must not collapse a selection made first.
   root.addEventListener('mousedown', (e) => {
     const target = e.target as Element;
-    if (target.closest('[data-act="pick"], .qbar')) e.preventDefault();
+    if (target.closest('[data-act="pick"], .qbar, .mpick')) e.preventDefault();
     if (menuOpen && !e.composedPath().includes(menu)) closeMenu();
     if (!e.composedPath().includes(qbar) && !target.closest('[data-act="react-menu"]')) closeBar();
   });
@@ -1783,13 +2073,27 @@ import {
     if (ta.dataset.keep) buffers.set(ta.dataset.keep, ta.value);
     const send = ta.parentElement?.querySelector<HTMLButtonElement>('.send');
     if (send) send.disabled = !ta.value.trim();
+    updatePicker(ta);
+    updateHint(ta);
+  });
+  const CARET_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'Home', 'End']);
+  root.addEventListener('keyup', (e) => {
+    const ta = e.target;
+    if (ta instanceof HTMLTextAreaElement && CARET_KEYS.has((e as KeyboardEvent).key))
+      updatePicker(ta);
+  });
+  root.addEventListener('click', (e) => {
+    if (e.target instanceof HTMLTextAreaElement) updatePicker(e.target);
+  });
+  root.addEventListener('focusout', (e) => {
+    if (pick && e.target === pick.ta) closePicker();
   });
   root.addEventListener('keydown', (ev) => {
     const e = ev as KeyboardEvent;
     const t = e.target as HTMLElement;
     if ((e.key === 'Enter' || e.key === ' ') && t.matches('article[data-act]')) {
       e.preventDefault();
-      commands.expand!(t);
+      commands[t.dataset.act!]?.(t);
       return;
     }
     if (!(t instanceof HTMLTextAreaElement) || !t.dataset.keep) return;
@@ -1810,6 +2114,7 @@ import {
 
   // The hotkey survives hiding: it toggles the whole host in and out.
   const onKey = (e: KeyboardEvent) => {
+    if (pickerKey(e)) return;
     if (e.key === 'Escape') {
       setPick(false);
       closePop();
@@ -1843,7 +2148,14 @@ import {
     closeBar();
   };
   for (const scroller of [panelEl, pop])
-    scroller.addEventListener('scroll', () => bar.kind === 'target' && closeBar(), true);
+    scroller.addEventListener(
+      'scroll',
+      () => {
+        if (bar.kind === 'target') closeBar();
+        placePicker();
+      },
+      true,
+    );
   // Slides, tabs and accordions swap what's on screen with a class or style
   // flip and fire no event of their own — watch the markup so pins follow.
   const markup = new MutationObserver((records) => {
@@ -1916,28 +2228,40 @@ import {
     if (!t) return;
     goto = null;
     if (recall('goto') === t.id) localStorage.removeItem(storageKey(SITE, 'goto'));
-    if (!panel.open) setPanelOpen(true);
-    expand(t.id);
-    if (rankOf(t) < 0) return;
-    // A route renders its markup after the URL changes.
-    let tries = 0;
-    const reveal = () => {
-      const live = threadById(t.id);
-      if (!live) return;
-      if (live.anchor.kind !== 'page' && !targetOf(live) && ++tries < 15) setTimeout(reveal, 100);
-      else revealOnPage(live);
-    };
-    reveal();
+    showThread(t);
   }
   wire();
+
+  const visible = () => document.visibilityState === 'visible' && !hidden;
+  setInterval(() => visible() && void refreshMentions(), 60_000);
+  document.addEventListener('visibilitychange', () => {
+    if (visible() && Date.now() - mentionsAt > 60_000) void refreshMentions();
+  });
+  // Realtime pushes heartbeats; a site without it is polled while a thread waits on Claude.
+  setInterval(() => {
+    if (!visible()) return;
+    for (const site of shown.sites) {
+      const s = on({ site });
+      if (s.live() || !threads.some((t) => t.site === site && followedByClaude(t, t.replies)))
+        continue;
+      s.readBeat().catch((err: unknown) => console.warn('[comments] Claude status unavailable:', err));
+    }
+  }, 20_000);
 
   // ---- boot -----------------------------------------------------------------
   goto = recall('goto');
   if (goto) localStorage.removeItem(storageKey(SITE, 'goto'));
+  if (linked) goto = linked;
   panelEl.classList.toggle('open', panel.open);
   layer.classList.toggle('panel-open', panel.open);
   applyHidden();
   applyCollapsed();
   render();
-  void on({ site: SITE }).loaded.then(takeGoto);
+  void on({ site: SITE }).loaded.then(() => {
+    const missing = !!linked && !threadById(linked);
+    takeGoto();
+    if (!missing) return;
+    goto = null;
+    toast('That comment is not on this site');
+  });
 })();
