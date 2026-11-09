@@ -3,6 +3,8 @@ import type { User } from '../../env';
 import { PLUGIN_COLLECTION_PREFIX, type Plugin, type PluginActionCtx } from '../types';
 import { ANCHOR_ARGS, anchorFields, anchorLines, parseAnchor } from './anchor';
 import { seenDocId } from './inbox';
+import { awaitingClaude, CLAUDE, resolveMentions } from './mentions';
+import { listUsers } from '../../users';
 import {
   buildThreads,
   parseEmoji,
@@ -17,6 +19,7 @@ import {
 export const COMMENTS = `${PLUGIN_COLLECTION_PREFIX}comments`;
 export const EVENTS = `${PLUGIN_COLLECTION_PREFIX}comments:events`;
 export const SEEN = `${PLUGIN_COLLECTION_PREFIX}comments:seen`;
+export const AGENT = `${PLUGIN_COLLECTION_PREFIX}comments:agent`;
 
 /** Display identity for attribution — mirrors how deploys attribute an owner. */
 const authorOf = (user: User): string => user.name || user.email;
@@ -43,6 +46,14 @@ async function requireComment(store: DocStore, site: string, id: string): Promis
   const doc = await store.get(site, COMMENTS, id);
   if (!doc) throw new Error(`no comment ${id} on ${site}`);
   return doc;
+}
+
+/** `as` is a self-asserted label, like the deploy owner: it marks a post as
+ *  the agent's so threads know who spoke last. It grants nothing. */
+function agentArg(raw: string | undefined): typeof CLAUDE | null {
+  if (!raw) return null;
+  if (raw !== CLAUDE) throw new Error(`unknown as: ${raw} (only "${CLAUDE}")`);
+  return CLAUDE;
 }
 
 function reactionArg(raw: string | undefined): Emoji | null {
@@ -92,7 +103,9 @@ async function create(ctx: PluginActionCtx, args: Record<string, string>): Promi
   const store = new DocStore(ctx.platform.db);
   const reactTo =
     reaction && args.parentId ? await reactionTarget(store, site, args.parentId, args.reactTo) : '';
-  const by = authorOf(ctx.user);
+  const agent = agentArg(args.as);
+  const by = agent ? `Claude (via ${authorOf(ctx.user)})` : authorOf(ctx.user);
+  const mentions = text ? resolveMentions(text, await listUsers(ctx.platform.db)) : [];
   const fields = {
     text,
     page: args.page ?? '',
@@ -104,8 +117,16 @@ async function create(ctx: PluginActionCtx, args: Record<string, string>): Promi
     parentId: args.parentId ?? '',
     ...(reaction ? { reaction } : {}),
     ...(reactTo ? { reactTo } : {}),
-    createdBy: by,
-    createdByEmail: ctx.user.email,
+    mentions,
+    ...(agent
+      ? {
+          agent,
+          createdBy: 'Claude',
+          createdByEmail: CLAUDE,
+          onBehalfOf: ctx.user.email,
+          onBehalfOfName: authorOf(ctx.user),
+        }
+      : { createdBy: by, createdByEmail: ctx.user.email }),
     resolved: false,
     deleted: false,
   };
@@ -183,7 +204,13 @@ async function reply(ctx: PluginActionCtx, args: Record<string, string>): Promis
   if (target.parentId) {
     throw new Error(`${id} is itself a reply — reply to its thread ${String(target.parentId)}`);
   }
-  return create(ctx, { site, text, page: args.page ?? '', parentId: id });
+  return create(ctx, {
+    site,
+    text,
+    page: args.page ?? '',
+    parentId: id,
+    ...(args.as ? { as: args.as } : {}),
+  });
 }
 
 async function setResolved(
@@ -371,6 +398,114 @@ async function exportMd(ctx: PluginActionCtx, args: Record<string, string>): Pro
   return out;
 }
 
+interface MentionRow {
+  site: string;
+  id: string;
+  data: string;
+  created_at: string;
+}
+
+/** Comments by others that tag the caller, across every site, newest first. */
+async function mentionsOfMe(ctx: PluginActionCtx): Promise<unknown> {
+  const me = ctx.user.email.trim().toLowerCase();
+  const { results } = await ctx.platform.db
+    .prepare(
+      `SELECT d.site, d.id, d.data, d.created_at FROM docs d, json_each(d.data, '$.mentions') m
+       WHERE d.collection = ? AND m.value = ? ORDER BY d.created_at DESC LIMIT 200`,
+    )
+    .bind(COMMENTS, me)
+    .all<MentionRow>();
+  const seenRows = await ctx.platform.db
+    .prepare('SELECT site, data FROM docs WHERE collection = ? AND id = ?')
+    .bind(SEEN, seenDocId(me))
+    .all<{ site: string; data: string }>();
+  const seen = new Map(
+    seenRows.results.map((r) => [
+      r.site,
+      ((JSON.parse(r.data) as { seen?: Record<string, string> }).seen ?? {}) as Record<
+        string,
+        string
+      >,
+    ]),
+  );
+  const out = [];
+  for (const row of results) {
+    const c = JSON.parse(row.data) as Record<string, unknown>;
+    if (c.deleted || String(c.createdByEmail ?? '').toLowerCase() === me) continue;
+    const threadId = String(c.parentId || row.id);
+    const seenAt = seen.get(row.site)?.[threadId];
+    out.push({
+      site: row.site,
+      threadId,
+      id: row.id,
+      author: String(c.createdBy ?? ''),
+      email: String(c.createdByEmail ?? ''),
+      text: String(c.text ?? ''),
+      page: String(c.page ?? ''),
+      createdAt: row.created_at,
+      unread: !seenAt || Date.parse(row.created_at) > Date.parse(seenAt),
+    });
+  }
+  return out;
+}
+
+const POLL_MS = 2_000;
+const MAX_WAIT_S = 25;
+
+async function heartbeat(ctx: PluginActionCtx, store: DocStore, site: string): Promise<void> {
+  const fields = { at: new Date().toISOString(), by: authorOf(ctx.user), byEmail: ctx.user.email };
+  const existing = await store.get(site, AGENT, CLAUDE);
+  const doc = existing
+    ? await store.update(site, AGENT, CLAUDE, fields)
+    : await store.create(site, AGENT, fields, { id: CLAUDE }).catch(async (err: unknown) => {
+        // A second session raced us to the first heartbeat; theirs is as good.
+        if (await store.get(site, AGENT, CLAUDE)) return null;
+        throw err;
+      });
+  if (doc) ctx.publish(site, { collection: AGENT, event: existing ? 'update' : 'create', doc });
+}
+
+async function waitingThreads(store: DocStore, site: string): Promise<Thread[]> {
+  const docs = await store.list(site, COMMENTS, { limit: 500, sort: '-created' });
+  const replies = new Map<string, Doc[]>();
+  for (const d of docs) {
+    if (d.parentId)
+      replies.set(String(d.parentId), [...(replies.get(String(d.parentId)) ?? []), d]);
+  }
+  const waiting = new Set(
+    docs
+      .filter((d) => !d.parentId && !d.deleted && !d.resolved)
+      .filter((d) => awaitingClaude(d, replies.get(d.id) ?? []))
+      .map((d) => d.id),
+  );
+  if (!waiting.size) return [];
+  return buildThreads({ drafts: [], docs, seen: {}, me: '' }).filter((t) => waiting.has(t.id));
+}
+
+/**
+ * The local Claude Code loop's one call: mark Claude as listening on the site,
+ * then return every open thread whose newest message since an @claude tag is
+ * from a person. With `wait`, holds the request until one appears.
+ */
+async function claudeListen(ctx: PluginActionCtx, args: Record<string, string>): Promise<string> {
+  const site = args.site;
+  if (!site) throw new Error('site is required');
+  const wait = Math.min(Math.max(Number(args.wait ?? 0) || 0, 0), MAX_WAIT_S);
+  const store = new DocStore(ctx.platform.db);
+  await heartbeat(ctx, store, site);
+  const deadline = Date.now() + wait * 1000;
+  let threads = await waitingThreads(store, site);
+  while (!threads.length && Date.now() + POLL_MS <= deadline) {
+    await new Promise((r) => setTimeout(r, POLL_MS));
+    threads = await waitingThreads(store, site);
+  }
+  if (!threads.length) return '';
+  const howTo = `Reply as Claude: brisk plugin comments reply ${site} <id> "<text>" claude`;
+  return [`# ${threads.length} thread(s) on ${site} waiting for Claude`, howTo]
+    .concat(threads.map(threadMarkdown))
+    .join('\n\n');
+}
+
 const siteArg = { name: 'site', required: true, help: 'target site' } as const;
 const idArg = { name: 'id', required: true, help: 'comment id' } as const;
 
@@ -412,7 +547,12 @@ export const comments: Plugin = {
     },
     reply: {
       summary: 'reply to a comment',
-      args: [siteArg, idArg, { name: 'text', required: true }],
+      args: [
+        siteArg,
+        idArg,
+        { name: 'text', required: true },
+        { name: 'as', help: 'claude — post as the Claude agent (shown "Claude, via you")' },
+      ],
       render: 'json',
       handler: reply,
     },
@@ -465,6 +605,18 @@ export const comments: Plugin = {
       render: 'table',
       columns: ['action', 'by', 'at'],
       handler: history,
+    },
+    mentions: {
+      summary: 'comments on any site that @mention you, newest first',
+      render: 'table',
+      columns: ['site', 'threadId', 'author', 'unread', 'text'],
+      handler: mentionsOfMe,
+    },
+    claude: {
+      summary: 'for the Claude Code loop: mark Claude listening, list threads waiting for it',
+      args: [siteArg, { name: 'wait', help: `seconds to hold for new work (0-${MAX_WAIT_S})` }],
+      render: 'markdown',
+      handler: claudeListen,
     },
     export: {
       summary: 'export comments as markdown for an agent',
