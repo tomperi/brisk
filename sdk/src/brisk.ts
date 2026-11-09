@@ -242,6 +242,11 @@ export function me(): Promise<User> {
   return cachedMe;
 }
 
+/** Everyone who has signed in to this instance, sorted by name. */
+export function users(): Promise<(User & { lastSeen: string })[]> {
+  return api<{ users: (User & { lastSeen: string })[] }>('/api/users').then((r) => r.users);
+}
+
 // ---- channels -----------------------------------------------------------------
 
 /**

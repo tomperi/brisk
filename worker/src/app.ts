@@ -36,6 +36,7 @@ import type { DbEvent, Platform } from './platform/types';
 import { PLUGINS } from './plugins';
 import { resolveEnabled, withMandatory } from './plugins/resolve';
 import { registerPluginRoutes } from './plugins/routes';
+import { listUsers, recordUser } from './users';
 import { injectWidgets } from './plugins/inject';
 import { PLUGIN_COLLECTION_PREFIX, type Plugin } from './plugins/types';
 
@@ -196,9 +197,20 @@ export function createApp(
 
   app.use('*', auth());
 
+  app.use('*', async (c, next) => {
+    c.var.platform.waitUntil(
+      recordUser(c.var.platform.db, c.var.user).catch((err: unknown) =>
+        console.error('[brisk] could not record user (is migration 0005 applied?):', err),
+      ),
+    );
+    return next();
+  });
+
   // ---- identity ----------------------------------------------------------
 
   app.get('/api/me', (c) => c.json(c.var.user));
+
+  app.get('/api/users', async (c) => c.json({ users: await listUsers(c.var.platform.db) }));
 
   // Behind the auth gate on purpose: `brisk login` needs the user resolved.
   // GET confirms (consent page for browser sessions); POST mints the token.
