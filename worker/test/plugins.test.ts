@@ -444,6 +444,7 @@ const act = async (name: string, args: Record<string, string>) =>
 beforeAll(async () => {
   for (const site of [
     'csite',
+    'routesite',
     'evsite',
     'nested',
     'frozen',
