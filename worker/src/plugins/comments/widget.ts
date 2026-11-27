@@ -189,6 +189,7 @@ import {
     readonly path: string;
     /** pathname + search, without the route. */
     readonly bare: string;
+    readonly route: string;
     readonly doc: Document;
     readonly win: Win;
   }
@@ -202,7 +203,8 @@ import {
     const win = doc.defaultView as Win;
     const path = canonicalPath(win.location.pathname, site, topWhere());
     const bare = path + win.location.search;
-    return { site, page: bare + routeOf(win.location.hash), path, bare, doc, win };
+    const route = routeOf(win.location.hash);
+    return { site, page: bare + route, path, bare, route, doc, win };
   };
   const homeOf = (doc: Document): Home => {
     for (let d: Document | undefined = doc; d && d !== document; ) {
@@ -235,9 +237,9 @@ import {
     };
   };
   let shown: View = { homes: [], sites: [], key: '' };
-  const shows = (h: Home, t: Pick<Thread, 'site' | 'page'>) =>
-    h.site === t.site && onPage(t.page, h);
-  const homesOf = (t: Pick<Thread, 'site' | 'page'>) => shown.homes.filter((h) => shows(h, t));
+  type ThreadPage = Pick<Thread, 'site' | 'page' | 'route'>;
+  const shows = (h: Home, t: ThreadPage) => h.site === t.site && onPage(t, h);
+  const homesOf = (t: ThreadPage) => shown.homes.filter((h) => shows(h, t));
   const rankOf: RankOf = (t) => shown.homes.findIndex((h) => shows(h, t));
 
   /** The innermost focused element, through same-origin frames. */
@@ -696,6 +698,7 @@ import {
         text: '',
         reaction: emoji,
         page: hit.home.page,
+        route: hit.home.route,
         ...anchorFields(hit.anchor),
         ...elementFields(hit.el),
       });
@@ -819,6 +822,7 @@ import {
         id: `d-${Date.now().toString(36)}-${Math.floor(performance.now())}`,
         text,
         page: home.page,
+        route: home.route,
         ...anchorFields(anchor),
         ...(anchor.kind === 'page'
           ? { label: '', textSnippet: '', html: '' }
@@ -1207,21 +1211,25 @@ import {
     return seen(at) ? { kind: 'element', at } : { kind: 'hidden' };
   }
   const CORNER_STEP = 28;
-  const applyPin = (pin: HTMLElement, p: Placement, nth: number) => {
+  const applyPin = (pin: HTMLElement, p: Placement, nth: number, rows: number) => {
     pin.classList.toggle('detached', p.kind === 'detached');
     pin.style.display = p.kind === 'hidden' ? 'none' : '';
     pin.title =
       (pin.dataset.tip ?? '') + (p.kind === 'detached' ? ' · not found on this page' : '');
     const at = p.kind === 'hidden' || p.kind === 'detached' ? PAGE_CORNER : p.at;
-    pin.style.left = `${at.x}px`;
-    pin.style.top = `${at.y + nth * CORNER_STEP}px`;
+    const row = nth < 0 ? 0 : nth % rows;
+    const col = nth < 0 ? 0 : Math.floor(nth / rows);
+    pin.style.left = `${at.x + col * CORNER_STEP}px`;
+    pin.style.top = `${at.y + row * CORNER_STEP}px`;
   };
-  /** Whole-page and detached pins share the top page's corner, so they stack down from it. */
+  /** Whole-page and detached pins share the top page's corner, so they stack down
+   *  from it, in columns once a column fills the viewport. */
   function applyPins() {
+    const rows = Math.max(1, Math.floor((innerHeight - PAGE_CORNER.y - 22) / CORNER_STEP));
     let n = 0;
     for (const { pin, placement: p } of slots.values()) {
       const corner = p.kind === 'detached' || (p.kind === 'page' && p.at === PAGE_CORNER);
-      applyPin(pin, p, corner ? n++ : 0);
+      applyPin(pin, p, corner ? n++ : -1, rows);
     }
   }
 
@@ -1629,6 +1637,8 @@ import {
       if (t.page && rankOf(t) < 0) {
         // The widget on that page reads it under its own site.
         localStorage.setItem(storageKey(t.site, 'goto'), t.id);
+        // A route change keeps this document, so it never boots to read the key.
+        goto = t.id;
         location.assign(pageHref(t.page, t.site, topWhere()));
         return;
       }
@@ -1892,25 +1902,23 @@ import {
     wire();
     render();
   }
+  let goto: string | null = null;
   function onHistory() {
-    render();
+    // A hash change fires both popstate and hashchange.
+    if (view().key !== shown.key) render();
     takeGoto();
   }
 
-  let goto: string | null = null;
-  /** Opens the thread a click on another page asked for, once this page shows it:
-   *  after a reload, or after a route change that kept this document. */
+  /** Opens the thread a click on another page asked for, once its threads have
+   *  loaded: after a reload, or after a route change that kept this document. */
   function takeGoto() {
-    const asked = recall('goto');
-    if (asked) {
-      goto = asked;
-      localStorage.removeItem(storageKey(SITE, 'goto'));
-    }
     const t = threadById(goto ?? '');
-    if (!t || rankOf(t) < 0) return;
+    if (!t) return;
     goto = null;
+    if (recall('goto') === t.id) localStorage.removeItem(storageKey(SITE, 'goto'));
     if (!panel.open) setPanelOpen(true);
     expand(t.id);
+    if (rankOf(t) < 0) return;
     // A route renders its markup after the URL changes.
     let tries = 0;
     const reveal = () => {
@@ -1924,6 +1932,8 @@ import {
   wire();
 
   // ---- boot -----------------------------------------------------------------
+  goto = recall('goto');
+  if (goto) localStorage.removeItem(storageKey(SITE, 'goto'));
   panelEl.classList.toggle('open', panel.open);
   layer.classList.toggle('panel-open', panel.open);
   applyHidden();

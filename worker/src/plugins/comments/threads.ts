@@ -26,6 +26,8 @@ export type Draft = AnchorFields & {
   id: string;
   text: string;
   page: string;
+  /** The route `page` ends with ('' for none); absent on drafts saved before routes counted. */
+  route?: string;
   label: string;
   textSnippet: string;
   html: string;
@@ -55,6 +57,8 @@ export interface Thread {
   site: string;
   kind: 'draft' | 'published';
   page: string;
+  /** The route `page` ends with ('' for none); undefined when saved before routes counted. */
+  route: string | undefined;
   anchor: Anchor;
   label: string;
   textSnippet: string;
@@ -107,10 +111,13 @@ export function canonicalPath(pathname: string, site: string, top: Where): strin
 }
 /** A `#/…` or `#!/…` fragment is a client-side route, so it is part of the page; a plain `#anchor` is not. */
 export const routeOf = (hash: string): string => (/^#!?\//.test(hash) ? hash : '');
-/** Whether a comment saved on `page` shows on a page now at `at`. Comments saved before
- *  queries and routes counted carry only the path, so they show on every such page. */
-export const onPage = (page: string, at: { page: string; bare: string; path: string }): boolean =>
-  page === at.page || page === at.bare || page === at.path;
+/** Whether a comment shows on a page now at `at`. One saved before routes counted (no
+ *  `route`) may carry only the path, so it shows on every query and route of that path. */
+export const onPage = (
+  t: { page: string; route?: string | undefined },
+  at: { page: string; bare: string; path: string },
+): boolean =>
+  t.page === at.page || (t.route === undefined && (t.page === at.bare || t.page === at.path));
 /** Where to navigate, from `top`, to a page of `site`: the inverse of canonicalPath. */
 export const pageHref = (page: string, site: string, top: Where): string =>
   onSubdomain(top) && site !== top.site ? `/s/${site}${page}` : page;
@@ -155,6 +162,7 @@ export function buildThreads(input: {
       site,
       kind: 'draft' as const,
       page: d.page,
+      route: d.route,
       anchor: anchorOfRecord(d),
       label: d.label,
       textSnippet: d.textSnippet,
@@ -191,6 +199,7 @@ export function buildThreads(input: {
           site,
           kind: 'published' as const,
           page: str(d.page),
+          route: typeof d.route === 'string' ? d.route : undefined,
           anchor: anchorOfRecord(d),
           label: str(d.label),
           textSnippet: str(d.textSnippet),
@@ -262,7 +271,7 @@ export interface PanelView {
   hiddenUnread: { status: Status; count: number }[];
 }
 
-export type RankOf = (t: Pick<Thread, 'site' | 'page'>) => number;
+export type RankOf = (t: Pick<Thread, 'site' | 'page' | 'route'>) => number;
 
 export function panelView(
   threads: readonly Thread[],

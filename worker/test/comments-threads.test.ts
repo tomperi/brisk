@@ -404,13 +404,32 @@ describe('routeOf', () => {
 describe('onPage', () => {
   const at = { page: '/s/a/?v=2#/reviews', bare: '/s/a/?v=2', path: '/s/a/' };
   it('shows a comment only on its own route', () => {
-    expect(onPage('/s/a/?v=2#/reviews', at)).toBe(true);
-    expect(onPage('/s/a/?v=2#/campaigns', at)).toBe(false);
-    expect(onPage('/s/a/#/reviews', at)).toBe(false);
+    expect(onPage({ page: '/s/a/?v=2#/reviews', route: '#/reviews' }, at)).toBe(true);
+    expect(onPage({ page: '/s/a/?v=2#/campaigns', route: '#/campaigns' }, at)).toBe(false);
+    expect(onPage({ page: '/s/a/#/reviews', route: '#/reviews' }, at)).toBe(false);
   });
-  it('shows a comment saved before routes counted on every route of its page', () => {
-    expect(onPage('/s/a/?v=2', at)).toBe(true);
-    expect(onPage('/s/a/', at)).toBe(true);
-    expect(onPage('/s/b/', at)).toBe(false);
+  it('keeps a comment made where there was no route off the routes', () => {
+    expect(onPage({ page: '/s/a/?v=2', route: '' }, at)).toBe(false);
+    expect(onPage({ page: '/s/a/', route: '' }, at)).toBe(false);
+    expect(onPage({ page: '/s/a/?v=2', route: '' }, { ...at, page: at.bare })).toBe(true);
+  });
+  it('shows a comment saved before routes counted on every query and route of its path', () => {
+    expect(onPage({ page: '/s/a/?v=2' }, at)).toBe(true);
+    expect(onPage({ page: '/s/a/' }, at)).toBe(true);
+    expect(onPage({ page: '/s/b/' }, at)).toBe(false);
+  });
+});
+
+describe('buildThreads route', () => {
+  it('carries a stored route, and none for a comment saved before routes counted', () => {
+    const [routed, old] = buildThreads({
+      site: 's',
+      drafts: [],
+      docs: [doc('r', ME, 0, { page: '/#/a', route: '#/a' }), doc('o', ME, 1)],
+      seen: {},
+      me: ME,
+    });
+    expect(routed!.route).toBe('#/a');
+    expect(old!.route).toBeUndefined();
   });
 });

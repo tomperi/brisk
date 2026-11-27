@@ -8,6 +8,7 @@ import {
   parseEmoji,
   reactionsText,
   REACTIONS,
+  routeOf,
   threadMarkdown,
   type Emoji,
   type Thread,
@@ -86,6 +87,8 @@ async function create(ctx: PluginActionCtx, args: Record<string, string>): Promi
   if (args.reactTo && !(reaction && args.parentId))
     throw new Error('reactTo needs a reaction and a parentId');
   const anchor = parseAnchor(args);
+  if (args.route && !routeOf(args.route))
+    throw new Error('route must be empty or start with #/ or #!/');
   const store = new DocStore(ctx.platform.db);
   const reactTo =
     reaction && args.parentId ? await reactionTarget(store, site, args.parentId, args.reactTo) : '';
@@ -93,6 +96,7 @@ async function create(ctx: PluginActionCtx, args: Record<string, string>): Promi
   const fields = {
     text,
     page: args.page ?? '',
+    ...(args.route !== undefined ? { route: args.route } : {}),
     ...anchorFields(anchor),
     label: args.label ?? '',
     textSnippet: args.textSnippet ?? '',
@@ -391,6 +395,10 @@ export const comments: Plugin = {
         {
           name: 'reaction',
           help: `an emoji left on the page instead of text: ${REACTIONS.join(' ')}`,
+        },
+        {
+          name: 'route',
+          help: 'the #/ route page ends with, or empty for none; without it the comment shows on every route of its path',
         },
       ],
       render: 'json',

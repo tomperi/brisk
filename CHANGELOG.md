@@ -50,8 +50,11 @@ releases are published to
   comment's page, so each route shows only its own comments, and "All pages"
   groups them by route. Before, every route showed every comment, pinned to
   whatever element its selector found there. A plain `#section` link still
-  counts as the same page, and comments saved before this still show on every
-  route.
+  counts as the same page. New comments also store the route they were made on
+  (`route`, a new optional arg of `brisk plugin comments create`), so one
+  made where the URL has no route stays there too, and one made on `/pricing`
+  no longer shows on `/pricing?tab=2`. Comments saved before this still show
+  on every query and route of their path.
 - **Comments on another page** — clicking one now also opens it after a route
   change that keeps the page loaded, not only after a full reload.
 - **Corner pins** — whole-page pins, and pins whose element is gone, stack down

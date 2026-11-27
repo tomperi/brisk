@@ -523,6 +523,22 @@ describe('comments write actions', () => {
     expect(result.createdBy).not.toBe('not-me');
   });
 
+  it('stores the route a comment was saved on, and rejects one that is not a route', async () => {
+    const { result } = await act('create', { site: 'rsite', text: 'home', page: '/a/', route: '' });
+    expect(result).toMatchObject({ page: '/a/', route: '' });
+    const { result: old } = await act('create', { site: 'rsite', text: 'old', page: '/a/' });
+    expect(old).not.toHaveProperty('route');
+    const res = await cc('/api/plugins/comments/actions/create', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ args: { site: 'rsite', text: 'x', page: '/a/#s', route: '#s' } }),
+    });
+    expect(res.status).toBe(400);
+    expect(await res.json<{ error: string }>()).toMatchObject({
+      error: expect.stringContaining('route must be'),
+    });
+  });
+
   it('records an append-only event per mutation', async () => {
     const { result: c } = await act('create', { site: 'evsite', text: 'hi' });
     await act('resolve', { site: 'evsite', id: String(c.id) });
@@ -924,6 +940,7 @@ describe('comment anchors', () => {
       'quoteSuffix',
       'point',
       'reaction',
+      'route',
     ]);
   });
 });
