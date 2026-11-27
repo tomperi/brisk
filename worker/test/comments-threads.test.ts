@@ -4,10 +4,12 @@ import {
   canonicalPath,
   isNewReply,
   newReplyCount,
+  onPage,
   pageHref,
   panelView,
   parseFilter,
   pinShown,
+  routeOf,
   type Draft,
   type Expanded,
   type StoredDoc,
@@ -386,5 +388,29 @@ describe('canonicalPath', () => {
     expect(pageHref(canonicalPath('/s/b/y.html', 'b', sub), 'b', sub)).toBe('/s/b/y.html');
     expect(pageHref('/x.html', 'a', sub)).toBe('/x.html');
     expect(pageHref('/s/b/y.html', 'b', path)).toBe('/s/b/y.html');
+  });
+});
+
+describe('routeOf', () => {
+  it('keeps a #/ or #!/ route and drops a plain anchor', () => {
+    expect(routeOf('#/access-reviews')).toBe('#/access-reviews');
+    expect(routeOf('#!/campaigns?tab=2')).toBe('#!/campaigns?tab=2');
+    expect(routeOf('#pricing')).toBe('');
+    expect(routeOf('#')).toBe('');
+    expect(routeOf('')).toBe('');
+  });
+});
+
+describe('onPage', () => {
+  const at = { page: '/s/a/?v=2#/reviews', bare: '/s/a/?v=2', path: '/s/a/' };
+  it('shows a comment only on its own route', () => {
+    expect(onPage('/s/a/?v=2#/reviews', at)).toBe(true);
+    expect(onPage('/s/a/?v=2#/campaigns', at)).toBe(false);
+    expect(onPage('/s/a/#/reviews', at)).toBe(false);
+  });
+  it('shows a comment saved before routes counted on every route of its page', () => {
+    expect(onPage('/s/a/?v=2', at)).toBe(true);
+    expect(onPage('/s/a/', at)).toBe(true);
+    expect(onPage('/s/b/', at)).toBe(false);
   });
 });

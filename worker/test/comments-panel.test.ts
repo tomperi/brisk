@@ -251,6 +251,40 @@ describe('panelHtml', () => {
     expect(text(html)).toContain('b #1');
     expect(text(html)).not.toContain('s #1');
   });
+
+  it('names a framed page by its file and hash route', () => {
+    const threads = buildThreads({
+      site: 's',
+      drafts: [],
+      docs: [doc('top', 0), doc('a', 1, { page: '/s/s/app.html?v=2#/campaigns' })],
+      seen: {},
+      me: ME,
+    });
+    const state = { open: true, scope: 'page' as const, filter: 'open' as const, expanded: null };
+    const html = panelHtml(
+      panelView(threads, state, (t) => (t.page === '/' ? 0 : 1)),
+      state,
+      { site: 's', picking: false, drafts: 0, thread: () => opts },
+    );
+    const heads = [...html.matchAll(/<div class="grp">.*?<span>(.*?)<\/span>/g)].map((m) => m[1]);
+    expect(heads).toEqual(['This page', 'app.html?v=2#/campaigns']);
+  });
+
+  it('offers a whole-page comment beside Comment', () => {
+    const state = { open: true, scope: 'page' as const, filter: 'open' as const, expanded: null };
+    const html = panelHtml(
+      panelView([], state, () => 0),
+      state,
+      {
+        site: 's',
+        picking: false,
+        drafts: 0,
+        thread: () => opts,
+      },
+    );
+    expect(html).toContain('data-act="page-comment"');
+    expect(text(html)).toContain('On this page');
+  });
 });
 
 describe('menuHead', () => {

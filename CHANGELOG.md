@@ -36,11 +36,27 @@ releases are published to
   (`GET /api/labels/suggested`) names the existing labels that fit a site, or
   says none does. Jev answers it, on instances that set the new optional
   `TYPESAFE_API_KEY`; without the key the route answers 501.
+- **Whole-page comments** — the comments panel has an **On this page** button
+  for a comment about the page itself, with no element to pick.
 
 ### Changed
 
 - **Dashboard** — a dropped folder's `brisk.json` is no longer uploaded as part
   of the site, matching `brisk deploy`.
+
+### Fixed
+
+- **Comments on hash-routed sites** — a `#/…` or `#!/…` route is now part of a
+  comment's page, so each route shows only its own comments, and "All pages"
+  groups them by route. Before, every route showed every comment, pinned to
+  whatever element its selector found there. A plain `#section` link still
+  counts as the same page, and comments saved before this still show on every
+  route.
+- **Comments on another page** — clicking one now also opens it after a route
+  change that keeps the page loaded, not only after a full reload.
+- **Corner pins** — whole-page pins, and pins whose element is gone, stack down
+  from the top-left corner instead of covering each other; a pin whose element
+  is gone says so in its tooltip.
 
 ## [0.4.3] - 2026-11-14
 

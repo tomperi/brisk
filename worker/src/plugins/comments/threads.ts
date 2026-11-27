@@ -105,6 +105,12 @@ export function canonicalPath(pathname: string, site: string, top: Where): strin
     ? pathname.slice(prefix.length - 1)
     : pathname;
 }
+/** A `#/…` or `#!/…` fragment is a client-side route, so it is part of the page; a plain `#anchor` is not. */
+export const routeOf = (hash: string): string => (/^#!?\//.test(hash) ? hash : '');
+/** Whether a comment saved on `page` shows on a page now at `at`. Comments saved before
+ *  queries and routes counted carry only the path, so they show on every such page. */
+export const onPage = (page: string, at: { page: string; bare: string; path: string }): boolean =>
+  page === at.page || page === at.bare || page === at.path;
 /** Where to navigate, from `top`, to a page of `site`: the inverse of canonicalPath. */
 export const pageHref = (page: string, site: string, top: Where): string =>
   onSubdomain(top) && site !== top.site ? `/s/${site}${page}` : page;

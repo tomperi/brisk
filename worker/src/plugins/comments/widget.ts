@@ -31,12 +31,14 @@ import { DOCK_MIN, HIGHLIGHT_CSS, PANEL_W, WIDGET_CSS } from './styles';
 import {
   canonicalPath,
   matches,
+  onPage,
   pageHref,
   panelView,
   parseEmoji,
   parseFilter,
   parseScope,
   pinShown,
+  routeOf,
   threadMarkdown,
   type Emoji,
   type Filter,
@@ -182,9 +184,11 @@ import {
   type Win = Window & { brisk?: Brisk };
   interface Home {
     readonly site: string;
-    /** pathname + search: what a comment's `page` stores. */
+    /** pathname + search + a `#/` route: what a comment's `page` stores. */
     readonly page: string;
     readonly path: string;
+    /** pathname + search, without the route. */
+    readonly bare: string;
     readonly doc: Document;
     readonly win: Win;
   }
@@ -197,7 +201,8 @@ import {
   const homeAt = (doc: Document, site: string): Home => {
     const win = doc.defaultView as Win;
     const path = canonicalPath(win.location.pathname, site, topWhere());
-    return { site, page: path + win.location.search, path, doc, win };
+    const bare = path + win.location.search;
+    return { site, page: bare + routeOf(win.location.hash), path, bare, doc, win };
   };
   const homeOf = (doc: Document): Home => {
     for (let d: Document | undefined = doc; d && d !== document; ) {
@@ -230,11 +235,8 @@ import {
     };
   };
   let shown: View = { homes: [], sites: [], key: '' };
-  // Page identity includes the query string — ?tab=billing is a different page
-  // to comment on. Comments saved before this (or via the CLI) may carry a bare
-  // pathname, so those still match anywhere on the path.
   const shows = (h: Home, t: Pick<Thread, 'site' | 'page'>) =>
-    h.site === t.site && (t.page === h.page || t.page === h.path);
+    h.site === t.site && onPage(t.page, h);
   const homesOf = (t: Pick<Thread, 'site' | 'page'>) => shown.homes.filter((h) => shows(h, t));
   const rankOf: RankOf = (t) => shown.homes.findIndex((h) => shows(h, t));
 
@@ -792,7 +794,7 @@ import {
   ): boolean {
     const q = anchor.kind === 'text' ? anchor.quote : null;
     const opened = showPop(
-      `<div class="compose"><p class="ctx">New comment · ${q ? 'on the selected words' : escapeHtml(nameOf(el))}</p>${q ? quoteHtml(q, false, 200) : ''}
+      `<div class="compose"><p class="ctx">New comment · ${q ? 'on the selected words' : anchor.kind === 'page' ? 'on the whole page' : escapeHtml(nameOf(el))}</p>${q ? quoteHtml(q, false, 200) : ''}
       <div class="field"><textarea placeholder="Add a comment…" aria-label="Comment"></textarea></div>
       <div class="bar"><span class="note">Saved in your browser</span><button class="btn sm ghost" data-cancel>Cancel</button><button class="btn sm pri" data-save>Save draft</button></div></div>`,
       x,
@@ -818,14 +820,18 @@ import {
         text,
         page: home.page,
         ...anchorFields(anchor),
-        ...elementFields(el),
-        dataAttrs: clean(
-          [...el.attributes]
-            .filter((a) => a.name.startsWith('data-'))
-            .map((a) => `${a.name}="${a.value}"`)
-            .join(' '),
-          200,
-        ),
+        ...(anchor.kind === 'page'
+          ? { label: '', textSnippet: '', html: '' }
+          : {
+              ...elementFields(el),
+              dataAttrs: clean(
+                [...el.attributes]
+                  .filter((a) => a.name.startsWith('data-'))
+                  .map((a) => `${a.name}="${a.value}"`)
+                  .join(' '),
+                200,
+              ),
+            }),
         createdAt: new Date().toISOString(),
       });
       closePop();
@@ -1200,13 +1206,24 @@ import {
       : { x: r.right - 11, y: r.top + 11 };
     return seen(at) ? { kind: 'element', at } : { kind: 'hidden' };
   }
-  const applyPin = (pin: HTMLElement, p: Placement) => {
+  const CORNER_STEP = 28;
+  const applyPin = (pin: HTMLElement, p: Placement, nth: number) => {
     pin.classList.toggle('detached', p.kind === 'detached');
     pin.style.display = p.kind === 'hidden' ? 'none' : '';
+    pin.title =
+      (pin.dataset.tip ?? '') + (p.kind === 'detached' ? ' · not found on this page' : '');
     const at = p.kind === 'hidden' || p.kind === 'detached' ? PAGE_CORNER : p.at;
     pin.style.left = `${at.x}px`;
-    pin.style.top = `${at.y}px`;
+    pin.style.top = `${at.y + nth * CORNER_STEP}px`;
   };
+  /** Whole-page and detached pins share the top page's corner, so they stack down from it. */
+  function applyPins() {
+    let n = 0;
+    for (const { pin, placement: p } of slots.values()) {
+      const corner = p.kind === 'detached' || (p.kind === 'page' && p.at === PAGE_CORNER);
+      applyPin(pin, p, corner ? n++ : 0);
+    }
+  }
 
   const focusedId = () => popThread?.id ?? (panel.open ? panel.expanded?.id : undefined) ?? '';
 
@@ -1234,18 +1251,18 @@ import {
         .filter(Boolean)
         .join(' ');
       pin.textContent = t.reaction ?? String(t.num);
-      pin.title = `${t.site === SITE ? '' : `${t.site} `}#${t.num} · ${t.author}${t.reaction ? ` reacted ${t.reaction}` : ` · ${clean(t.text, 60)}`}`;
+      pin.dataset.tip = `${t.site === SITE ? '' : `${t.site} `}#${t.num} · ${t.author}${t.reaction ? ` reacted ${t.reaction}` : ` · ${clean(t.text, 60)}`}`;
       const kind = t.reaction ? `reaction ${t.reaction}` : 'comment';
       pin.setAttribute(
         'aria-label',
         `${t.unread ? `Unread ${kind}` : kind[0]!.toUpperCase() + kind.slice(1)} ${t.num} by ${t.author}`,
       );
       s.placement = place(t);
-      applyPin(pin, s.placement);
       next.set(t.id, s);
     }
     for (const [id, s] of slots) if (!next.has(id)) s.pin.remove();
     slots = next;
+    applyPins();
     for (const id of textCache.keys()) if (!slots.has(id)) textCache.delete(id);
     pins.style.display = pinsHidden ? 'none' : '';
   }
@@ -1388,11 +1405,10 @@ import {
       repositionQueued = false;
       wire();
       if (view().key !== shown.key) render();
-      else
-        for (const s of slots.values()) {
-          s.placement = place(s.thread);
-          applyPin(s.pin, s.placement);
-        }
+      else {
+        for (const s of slots.values()) s.placement = place(s.thread);
+        applyPins();
+      }
       if (bar.kind === 'selection') placeBar();
       paint();
     });
@@ -1634,6 +1650,16 @@ import {
     close: () => setPanelOpen(false),
     panel: () => setPanelOpen(!panel.open),
     pick: pickOrQuote,
+    'page-comment': () => {
+      setPick(false);
+      const capture: Capture = {
+        el: document.documentElement,
+        anchor: { kind: 'page' },
+        range: null,
+        home: homeAt(document, SITE),
+      };
+      openCompose(capture, PAGE_CORNER.x + 28, PAGE_CORNER.y, 'done');
+    },
     min: () => setCollapsed(true),
     restore: () => setCollapsed(false),
     resolve: (el) => void setStatus(idOf(el), 'resolve'),
@@ -1840,8 +1866,9 @@ import {
       doc.addEventListener('mousedown', onClickAway, false);
       // A frame's load event does not bubble, but a capture listener sees it.
       doc.addEventListener('load', onFrameLoad, true);
-      // History-routed navigation changes the page identity — re-filter the pins.
+      // History- and hash-routed navigation changes the page identity — re-filter the pins.
       win.addEventListener('popstate', onHistory);
+      win.addEventListener('hashchange', onHistory);
       // Reposition pins on scroll; the popover stays put (it's fixed) so a
       // scrolling textarea can't dismiss it.
       win.addEventListener('scroll', scheduleReposition, true);
@@ -1867,22 +1894,40 @@ import {
   }
   function onHistory() {
     render();
+    takeGoto();
+  }
+
+  let goto: string | null = null;
+  /** Opens the thread a click on another page asked for, once this page shows it:
+   *  after a reload, or after a route change that kept this document. */
+  function takeGoto() {
+    const asked = recall('goto');
+    if (asked) {
+      goto = asked;
+      localStorage.removeItem(storageKey(SITE, 'goto'));
+    }
+    const t = threadById(goto ?? '');
+    if (!t || rankOf(t) < 0) return;
+    goto = null;
+    if (!panel.open) setPanelOpen(true);
+    expand(t.id);
+    // A route renders its markup after the URL changes.
+    let tries = 0;
+    const reveal = () => {
+      const live = threadById(t.id);
+      if (!live) return;
+      if (live.anchor.kind !== 'page' && !targetOf(live) && ++tries < 15) setTimeout(reveal, 100);
+      else revealOnPage(live);
+    };
+    reveal();
   }
   wire();
 
   // ---- boot -----------------------------------------------------------------
-  const goto = recall('goto');
-  if (goto) localStorage.removeItem(storageKey(SITE, 'goto'));
   panelEl.classList.toggle('open', panel.open);
   layer.classList.toggle('panel-open', panel.open);
   applyHidden();
   applyCollapsed();
   render();
-  void on({ site: SITE }).loaded.then(() => {
-    const t = threadById(goto ?? '');
-    if (!t) return;
-    if (!panel.open) setPanelOpen(true);
-    expand(t.id);
-    revealOnPage(t);
-  });
+  void on({ site: SITE }).loaded.then(takeGoto);
 })();
