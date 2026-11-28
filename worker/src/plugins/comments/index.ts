@@ -479,7 +479,9 @@ async function waitingThreads(store: DocStore, site: string): Promise<Thread[]> 
       .map((d) => d.id),
   );
   if (!waiting.size) return [];
-  return buildThreads({ drafts: [], docs, seen: {}, me: '' }).filter((t) => waiting.has(t.id));
+  return buildThreads({ site, drafts: [], docs, seen: {}, me: '' }).filter((t) =>
+    waiting.has(t.id),
+  );
 }
 
 /**

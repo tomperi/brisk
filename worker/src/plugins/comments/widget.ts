@@ -116,7 +116,10 @@ import {
     let s = sites.get(x.site);
     if (!s) {
       const created = (d: StoredDoc) => void (mentionsMe(d) && refreshMentions());
-      sites.set(x.site, (s = siteComments(x.site, { me: whoAmI, changed: () => render(), created })));
+      sites.set(
+        x.site,
+        (s = siteComments(x.site, { me: whoAmI, changed: () => render(), created })),
+      );
     }
     return s;
   };
@@ -2244,7 +2247,9 @@ import {
       const s = on({ site });
       if (s.live() || !threads.some((t) => t.site === site && followedByClaude(t, t.replies)))
         continue;
-      s.readBeat().catch((err: unknown) => console.warn('[comments] Claude status unavailable:', err));
+      s.readBeat().catch((err: unknown) =>
+        console.warn('[comments] Claude status unavailable:', err),
+      );
     }
   }, 20_000);
 

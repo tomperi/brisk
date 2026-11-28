@@ -260,7 +260,10 @@ describe('mention inbox', () => {
 
   it('keeps the query and the hash route of the page, with the link in the query', () => {
     expect(
-      mentionHref(item({ page: '/s/app/?v=a%20b#/campaigns', threadId: 't 1' }), 'http://host/s/app/'),
+      mentionHref(
+        item({ page: '/s/app/?v=a%20b#/campaigns', threadId: 't 1' }),
+        'http://host/s/app/',
+      ),
     ).toBe('http://host/s/app/?v=a%20b&brisk-comment=t%201#/campaigns');
   });
 
