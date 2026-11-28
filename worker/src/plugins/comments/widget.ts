@@ -160,9 +160,12 @@ import {
   let mentionsGone = false;
   let mentionsView = recall('view') === 'mentions';
   let mentionsAt = 0;
+  /** Bumped when this page marks a mention read, so an older read cannot undo it. */
+  let mentionsEpoch = 0;
   async function refreshMentions() {
     if (!me.email || mentionsGone) return;
     mentionsAt = Date.now();
+    const epoch = mentionsEpoch;
     try {
       const res = await fetch('/api/plugins/comments/actions/mentions', {
         method: 'POST',
@@ -171,7 +174,9 @@ import {
       });
       if (res.status === 404) mentionsGone = true;
       if (!res.ok) throw new Error(`mentions: ${res.status}`);
-      mentionItems = parseMentionItems(((await res.json()) as { result: unknown }).result);
+      const items = parseMentionItems(((await res.json()) as { result: unknown }).result);
+      if (epoch !== mentionsEpoch) return void refreshMentions();
+      mentionItems = items;
       render();
     } catch (err) {
       console.warn('[comments] mentions unavailable:', err);
@@ -182,6 +187,7 @@ import {
     d.mentions.includes(me.email.trim().toLowerCase()) &&
     String(d.createdByEmail ?? '').toLowerCase() !== me.email.trim().toLowerCase();
   const clearMention = (site: string, threadId: string) => {
+    mentionsEpoch++;
     mentionItems =
       mentionItems?.map((m) =>
         m.site === site && m.threadId === threadId ? { ...m, unread: false } : m,
@@ -210,8 +216,10 @@ import {
     if (!t || t.kind === 'draft') return;
     try {
       await on(t).markSeen(id, stamp);
-      if (stamp) clearMention(t.site, id);
-      else void refreshMentions();
+      if (stamp) {
+        clearMention(t.site, id);
+        render();
+      } else void refreshMentions();
     } catch {
       toast(stamp ? 'Could not mark it read' : 'Could not mark it unread');
     }
