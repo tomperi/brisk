@@ -200,7 +200,7 @@ export function createApp(
   app.use('*', async (c, next) => {
     c.var.platform.waitUntil(
       recordUser(c.var.platform.db, c.var.user).catch((err: unknown) =>
-        console.error('[brisk] could not record user (is migration 0005 applied?):', err),
+        console.error('[brisk] could not record user (is migration 0006 applied?):', err),
       ),
     );
     return next();
