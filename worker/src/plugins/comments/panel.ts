@@ -338,8 +338,11 @@ function footerHtml(drafts: number): string {
 }
 
 const pageName = (page: string) => {
-  const path = page.split('?')[0]!;
-  return path.endsWith('/') ? page : page.slice(path.lastIndexOf('/') + 1);
+  const hash = page.indexOf('#');
+  const base = hash < 0 ? page : page.slice(0, hash);
+  const route = hash < 0 ? '' : page.slice(hash);
+  const path = base.split('?')[0]!;
+  return (path.endsWith('/') ? base : base.slice(path.lastIndexOf('/') + 1)) + route;
 };
 
 function groupHead(g: PageGroup, site: string): string {
@@ -384,7 +387,7 @@ export function panelHtml(
 <div class="act">${
     ctx.picking
       ? `<button class="btn" data-act="pick">Cancel</button><span class="hint">Click the page to place it · Esc</span>`
-      : `<button class="btn pri" data-act="pick">${icon('plus')}Comment</button><span class="hint">Select text, then click</span>`
+      : `<button class="btn pri" data-act="pick">${icon('plus')}Comment</button><button class="btn" data-act="page-comment">${icon('page')}On this page</button>`
   }</div>
 <div class="tabs" role="tablist">${tab('page', 'This page')}${tab('site', 'All pages')}</div>
 <div class="flt">${chip('unread')}${chip('open')}<button class="stat${statOn ? ' on' : ''}" data-act="status-menu" aria-haspopup="menu">${FILTER_LABEL[archived]} ${view.filterCounts[archived]}${icon('chev')}</button></div>

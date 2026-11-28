@@ -162,6 +162,7 @@ export function siteComments(
       const p = act('create', {
         text: d.text,
         page: d.page,
+        ...(d.route !== undefined ? { route: d.route } : {}),
         ...anchorFields(anchorOfRecord(d)),
         label: d.label,
         textSnippet: d.textSnippet,

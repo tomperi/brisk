@@ -444,6 +444,7 @@ const act = async (name: string, args: Record<string, string>) =>
 beforeAll(async () => {
   for (const site of [
     'csite',
+    'routesite',
     'evsite',
     'nested',
     'frozen',
@@ -521,6 +522,27 @@ describe('comments write actions', () => {
       deleted: false,
     });
     expect(result.createdBy).not.toBe('not-me');
+  });
+
+  it('stores the route a comment was saved on, and rejects one that is not a route', async () => {
+    const { result } = await act('create', {
+      site: 'routesite',
+      text: 'home',
+      page: '/a/',
+      route: '',
+    });
+    expect(result).toMatchObject({ page: '/a/', route: '' });
+    const { result: old } = await act('create', { site: 'routesite', text: 'old', page: '/a/' });
+    expect(old).not.toHaveProperty('route');
+    const res = await cc('/api/plugins/comments/actions/create', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ args: { site: 'routesite', text: 'x', page: '/a/#s', route: '#s' } }),
+    });
+    expect(res.status).toBe(400);
+    expect(await res.json<{ error: string }>()).toMatchObject({
+      error: expect.stringContaining('route must be'),
+    });
   });
 
   it('records an append-only event per mutation', async () => {
@@ -924,6 +946,7 @@ describe('comment anchors', () => {
       'quoteSuffix',
       'point',
       'reaction',
+      'route',
     ]);
   });
 });
