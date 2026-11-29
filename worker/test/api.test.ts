@@ -888,6 +888,32 @@ describe('realtime websocket', () => {
     ws.close();
   });
 
+  it('pushes a comment made by the comments action to a socket opened with ?site=', async () => {
+    const site = 'ws-comments';
+    await SELF.fetch(`${HOST}/api/deploy/${site}`, {
+      method: 'POST',
+      body: deployForm({ 'index.html': '<h1>x</h1>' }),
+    });
+    const { ws, next } = await openSocket(site);
+    expect((await next()).t).toBe('hello');
+    ws.send(JSON.stringify({ t: 'db:sub', collection: '_plugin:comments' }));
+
+    const res = await SELF.fetch(`${HOST}/api/plugins/comments/actions/create`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ args: { site, text: 'live on every site' } }),
+    });
+    expect(res.status).toBe(200);
+    expect(await next()).toMatchObject({
+      t: 'db',
+      collection: '_plugin:comments',
+      event: 'create',
+      doc: { text: 'live on every site', createdBy: 'Dev' },
+    });
+
+    ws.close();
+  });
+
   it('relays a channel send with the sender identity to a second socket', async () => {
     const site = 'ws-chan';
     const a = await openSocket(site);
