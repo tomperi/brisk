@@ -1,7 +1,7 @@
 import { anchorFields, anchorOfRecord } from './anchor';
 import { seenDocId } from './inbox';
 import { isAgentId } from './mentions';
-import { roomSocket } from './room-socket';
+import { roomSocket, type RoomEvent } from './room-socket';
 import { buildThreads, type Draft, type StoredDoc, type Thread } from './threads';
 
 export type Action = 'create' | 'reply' | 'react' | 'delete' | 'resolve' | 'reopen';
@@ -42,6 +42,31 @@ const COLLECTION = '_plugin:comments';
 const SEEN = '_plugin:comments:seen';
 const AGENT = '_plugin:comments:agent';
 
+/** Server data held from reads plus socket events. An event that lands while a read
+ *  is in flight is applied again on top of that read's response, which may predate it. */
+function mirror<T>(empty: T, step: (v: T, e: RoomEvent) => T) {
+  let value = empty;
+  let reading = 0;
+  let sinceRead: RoomEvent[] = [];
+  return {
+    get: () => value,
+    apply(e: RoomEvent) {
+      value = step(value, e);
+      if (reading) sinceRead.push(e);
+    },
+    /** `load` resolving undefined keeps the value. */
+    async read(load: () => Promise<T | undefined>) {
+      reading++;
+      try {
+        const v = await load();
+        if (v !== undefined) value = sinceRead.reduce(step, v);
+      } finally {
+        if (--reading === 0) sinceRead = [];
+      }
+    },
+  };
+}
+
 /** `changed` fires when server data or a read-state write lands; draft edits
  *  are the caller's own, so it renders after them itself. */
 export function siteComments(
@@ -59,37 +84,56 @@ export function siteComments(
   })();
   const saveDrafts = () => localStorage.setItem(draftsKey, JSON.stringify(drafts));
 
-  let published: StoredDoc[] = [];
   let me: Me = { email: '', name: '' };
-  let serverSeen: Record<string, string> = {};
+  const myDocId = () => seenDocId(me.email);
+  const published = mirror<StoredDoc[]>([], (list, e) =>
+    e.event === 'delete'
+      ? list.filter((p) => p.id !== e.id)
+      : e.event === 'update'
+        ? list.map((p) => (p.id === e.doc.id ? e.doc : p))
+        : [e.doc, ...list.filter((p) => p.id !== e.doc.id)],
+  );
+  const serverSeen = mirror<Record<string, string>>({}, (seen, e) =>
+    e.event !== 'delete' && e.doc.id === myDocId()
+      ? { ...(e.doc.seen as Record<string, string> | undefined) }
+      : seen,
+  );
+  const beats = mirror<ReadonlyMap<string, StoredDoc>>(new Map(), (m, e) => {
+    const id = e.event === 'delete' ? e.id : e.doc.id;
+    if (!isAgentId(id)) return m;
+    const next = new Map(m);
+    if (e.event === 'delete') next.delete(id);
+    else next.set(id, e.doc);
+    return next;
+  });
+  const mirrors: Record<string, { apply(e: RoomEvent): void } | undefined> = {
+    [COLLECTION]: published,
+    [SEEN]: serverSeen,
+    [AGENT]: beats,
+  };
   const pendingSeen = new Map<string, string>();
   let seenReady = false;
   const publishing = new Map<string, Promise<StoredDoc | null>>();
-  let beats = new Map<string, StoredDoc>();
-  const applyBeat = (id: string, doc: StoredDoc | undefined) => {
-    if (!isAgentId(id)) return;
-    beats = new Map(beats);
-    if (doc) beats.set(id, doc);
-    else beats.delete(id);
-    ctx.changed();
-  };
   /** A list, not `GET /:agent`: with no session ever started there is no doc. */
   const readBeat = async () => {
-    const res = await fetch(`/api/db/${AGENT}?limit=50`, { headers });
-    if (!res.ok) throw new Error(`agent heartbeat: ${res.status}`);
-    const docs = ((await res.json()) as { docs: StoredDoc[] }).docs;
-    beats = new Map(docs.filter((d) => isAgentId(d.id)).map((d) => [d.id, d]));
+    await beats.read(async () => {
+      const res = await fetch(`/api/db/${AGENT}?limit=50`, { headers });
+      if (!res.ok) throw new Error(`agent heartbeat: ${res.status}`);
+      const docs = ((await res.json()) as { docs: StoredDoc[] }).docs;
+      return new Map(docs.filter((d) => isAgentId(d.id)).map((d) => [d.id, d]));
+    });
     ctx.changed();
   };
 
   const readComments = async () => {
-    const res = await fetch(`/api/db/${COLLECTION}?limit=500&sort=-created`, { headers });
-    if (!res.ok) return;
-    published = ((await res.json()) as { docs: StoredDoc[] }).docs;
+    await published.read(async () => {
+      const res = await fetch(`/api/db/${COLLECTION}?limit=500&sort=-created`, { headers });
+      if (!res.ok) return undefined;
+      return ((await res.json()) as { docs: StoredDoc[] }).docs;
+    });
     ctx.changed();
   };
 
-  const myDocId = () => seenDocId(me.email);
   /** A list, not `GET /:id`: until you first read a thread you have no doc, and
    *  that 404 lands in the console. Past one full page, ask for the doc by id. */
   const readMySeen = async (): Promise<StoredDoc | undefined> => {
@@ -102,17 +146,14 @@ export function siteComments(
     if (!one.ok && one.status !== 404) throw new Error(`seen state: ${one.status}`);
     return one.ok ? ((await one.json()) as StoredDoc) : undefined;
   };
-  const applySeen = (doc: StoredDoc) => {
-    if (doc.id !== myDocId()) return;
-    serverSeen = { ...(doc.seen as Record<string, string> | undefined) };
-    ctx.changed();
-  };
   const readSeen = async () => {
     const who = await ctx.me;
     if (!who) return;
     me = who;
     try {
-      serverSeen = { ...((await readMySeen())?.seen as Record<string, string> | undefined) };
+      await serverSeen.read(async () => ({
+        ...((await readMySeen())?.seen as Record<string, string> | undefined),
+      }));
       seenReady = true;
       ctx.changed();
     } catch (err) {
@@ -146,16 +187,11 @@ export function siteComments(
       readBeat().catch(warnBeat);
     },
     event(e) {
-      if (e.collection === AGENT)
-        return e.event === 'delete' ? applyBeat(e.id, undefined) : applyBeat(e.doc.id, e.doc);
-      if (e.collection === SEEN) return void (e.event !== 'delete' && applySeen(e.doc));
-      if (e.collection !== COLLECTION) return;
-      if (e.event === 'delete') published = published.filter((p) => p.id !== e.id);
-      else if (e.event === 'update')
-        published = published.map((p) => (p.id === e.doc.id ? e.doc : p));
-      else published = [e.doc, ...published.filter((p) => p.id !== e.doc.id)];
+      const m = mirrors[e.collection];
+      if (!m) return;
+      m.apply(e);
       ctx.changed();
-      if (e.event === 'create') ctx.created?.(e.doc);
+      if (e.collection === COLLECTION && e.event === 'create') ctx.created?.(e.doc);
     },
   });
   const loaded = readComments().catch((err: unknown) =>
@@ -168,8 +204,8 @@ export function siteComments(
     site,
     loaded,
     threads() {
-      const seen = { ...serverSeen, ...Object.fromEntries(pendingSeen) };
-      const out = buildThreads({ site, drafts, docs: published, seen, me: me.email });
+      const seen = { ...serverSeen.get(), ...Object.fromEntries(pendingSeen) };
+      const out = buildThreads({ site, drafts, docs: published.get(), seen, me: me.email });
       if (!seenReady) for (const t of out) t.unread = false;
       return out;
     },
@@ -214,7 +250,8 @@ export function siteComments(
       try {
         const doc = await post(stamp ? 'seen' : 'unseen', { id: threadId });
         if (pendingSeen.get(threadId) === stamp) pendingSeen.delete(threadId);
-        applySeen(doc);
+        serverSeen.apply({ collection: SEEN, event: 'update', doc });
+        ctx.changed();
       } catch (err) {
         if (pendingSeen.get(threadId) === stamp) pendingSeen.delete(threadId);
         ctx.changed();
@@ -224,7 +261,7 @@ export function siteComments(
     refresh,
     watch: (on) => socket.want(on),
     live: () => socket.open(),
-    beats: () => beats,
+    beats: () => beats.get(),
     readBeat,
   };
 }

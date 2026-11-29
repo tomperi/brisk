@@ -7,6 +7,8 @@ type Call = { url: string; method: string; headers: Record<string, string>; body
 let calls: Call[];
 let store: Map<string, string>;
 let holdActions: Promise<void> | null;
+/** A read of `path` that answers `docs` once `until` settles. */
+let holdRead: { path: string; until: Promise<void>; docs: unknown[] } | null;
 let sockets: FakeSocket[];
 let page: EventTarget & { visibilityState: string };
 
@@ -42,6 +44,7 @@ beforeEach(() => {
   calls = [];
   store = new Map();
   holdActions = null;
+  holdRead = null;
   sockets = [];
   page = Object.assign(new EventTarget(), { visibilityState: 'visible' });
   vi.stubGlobal('WebSocket', FakeSocket);
@@ -58,6 +61,11 @@ beforeEach(() => {
     if (method === 'POST') {
       if (holdActions) await holdActions;
       return Response.json({ result: { id: 'c1', createdAt: '2026-11-11T00:00:00.000Z' } });
+    }
+    if (holdRead && url.startsWith(holdRead.path)) {
+      const { until, docs } = holdRead;
+      await until;
+      return Response.json({ docs });
     }
     return Response.json({ docs: [] });
   });
@@ -226,6 +234,52 @@ describe('siteComments live socket', () => {
       500, 1000, 2000, 4000,
     ]);
     expect(await nextDial(10_000)).toBe(500);
+  });
+
+  it('keeps a comment pushed while a list read is in flight once that read lands', async () => {
+    const s = await watched();
+    let release!: () => void;
+    const older = {
+      id: 'c1',
+      text: 'make the heading bigger',
+      createdAt: '2026-11-28T00:00:00.000Z',
+    };
+    holdRead = {
+      path: '/api/db/_plugin:comments?',
+      until: new Promise((r) => (release = r)),
+      docs: [older],
+    };
+    sockets[0]!.accept();
+    sockets[0]!.push({
+      t: 'db',
+      collection: '_plugin:comments',
+      event: 'create',
+      doc: { id: 'c9', text: 'done, see the new heading', createdAt: '2026-11-29T00:00:00.000Z' },
+    });
+    release();
+    await settle();
+    expect(s.threads().map((x) => x.text)).toEqual(
+      expect.arrayContaining(['make the heading bigger', 'done, see the new heading']),
+    );
+  });
+
+  it('keeps a heartbeat pushed while a heartbeat read is in flight once that read lands', async () => {
+    const s = await watched();
+    let release!: () => void;
+    holdRead = {
+      path: '/api/db/_plugin:comments:agent?',
+      until: new Promise((r) => (release = r)),
+      docs: [],
+    };
+    sockets[0]!.accept();
+    const beat = { id: 'claude', createdAt: '2026-11-29T00:00:00.000Z' };
+    sockets[0]!.push({ t: 'db', collection: '_plugin:comments:agent', event: 'update', doc: beat });
+    release();
+    await settle();
+    expect(calls.filter((c) => c.url.startsWith('/api/db/_plugin:comments:agent?'))).toHaveLength(
+      2,
+    );
+    expect(s.beats().get('claude')).toEqual(beat);
   });
 
   it('dials again when the tab becomes visible after it stopped', async () => {
