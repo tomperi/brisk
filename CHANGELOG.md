@@ -44,11 +44,13 @@ releases are published to
 - **Comments** — tag a teammate with `@name` in a comment or reply. Tagged
   people see it in a Mentions list on the dashboard and as a badge in the
   widget; `brisk plugin comments mentions` lists them in the terminal.
-- **Comments** — tag `@claude` and a Claude Code session running the Brisk
+- **Comments** — tag a coding agent (`@claude`, `@codex`, `@opencode`,
+  `@gemini`, `@cursor`, `@copilot`) and a session of it running the Brisk
   skill follows that thread: it answers every new message, edits and
-  redeploys the site when asked, and posts as "Claude" on behalf of whoever
-  runs it. The widget shows if a session is listening. The new
-  `brisk plugin comments claude <site> [wait]` verb is the loop's one call.
+  redeploys the site when asked, and posts as that agent on behalf of whoever
+  runs it. `@agent` goes to whichever listening session claims it first. The
+  widget shows which agents are listening. The new
+  `brisk plugin comments listen <site> <agent> [wait]` verb is the loop's one call.
 
 ### Changed
 

@@ -1,7 +1,7 @@
 import type { Point, Quote } from './anchor';
 import { icon, type IconName } from './icons';
-import { claudeStatus, type MentionItem, type PickOption } from './mention-ui';
-import { CLAUDE, mentionRuns, type Person } from './mentions';
+import { agentStatus, type MentionItem, type PickOption } from './mention-ui';
+import { agentOf, ANY_AGENT, mentionRuns, type Person } from './mentions';
 import {
   isNewReply,
   newReplyCount,
@@ -67,7 +67,7 @@ function hueOf(key: string): number {
 
 const avatar = (name: string, key: string, draft = false) =>
   `<span class="av${draft ? ' draft' : ''}" style="--h:${hueOf(key || name)}" aria-hidden="true">${escapeHtml(initials(name))}</span>`;
-const agentAvatar = () => `<span class="av agent" aria-hidden="true">${icon('claude')}</span>`;
+const agentAvatar = () => `<span class="av agent" aria-hidden="true">${icon('agent')}</span>`;
 
 interface Author {
   author: string;
@@ -75,17 +75,16 @@ interface Author {
   agent: string;
   onBehalfOfName: string;
 }
-const isClaude = (a: Author) => a.agent === CLAUDE;
 const authorAvatar = (a: Author, draft = false) =>
-  isClaude(a) ? agentAvatar() : avatar(a.author || a.email, a.email, draft);
+  agentOf(a.agent) ? agentAvatar() : avatar(a.author || a.email, a.email, draft);
 
 function authorName(a: Author): string {
   const name = a.author || a.email;
-  if (!isClaude(a))
-    return `<span class="nm" title="${escapeHtml(a.email)}">${escapeHtml(name)}</span>`;
+  const agent = agentOf(a.agent);
+  if (!agent) return `<span class="nm" title="${escapeHtml(a.email)}">${escapeHtml(name)}</span>`;
   const via = a.onBehalfOfName;
-  const title = via ? `Claude Code, run by ${via}` : 'Claude Code';
-  return `<span class="nm" title="${escapeHtml(title)}">${escapeHtml(name || 'Claude')}</span>${via ? `<span class="via">via ${escapeHtml(via)}</span>` : ''}`;
+  const title = via ? `${agent.tool}, run by ${via}` : agent.tool;
+  return `<span class="nm" title="${escapeHtml(title)}">${escapeHtml(name || agent.name)}</span>${via ? `<span class="via">via ${escapeHtml(via)}</span>` : ''}`;
 }
 
 /** Comment text with each stored mention as a chip; the viewer's own is louder. */
@@ -101,7 +100,8 @@ export function textHtml(
     .map((r) => {
       if (!r.mention) return escapeHtml(r.text);
       const cls = r.mention === self ? 'mn me' : 'mn';
-      const title = r.mention === CLAUDE ? 'Claude Code' : r.mention;
+      const title =
+        r.mention === ANY_AGENT ? 'Any coding agent' : (agentOf(r.mention)?.tool ?? r.mention);
       return `<span class="${cls}" title="${escapeHtml(title)}">${escapeHtml(r.text)}</span>`;
     })
     .join('');
@@ -239,8 +239,8 @@ export interface ThreadOpts {
   /** The thread's site when it is not the top page's, else ''. Numbers are per site. */
   site: string;
   people?: readonly Person[];
-  /** A Claude Code session is listening on this site (`isListening`). */
-  listening?: boolean;
+  /** The agents whose sessions listen on the thread's site (`isListening`). */
+  listening?: ReadonlySet<string>;
 }
 
 const bodyText = (e: { text: string; mentions: string[] }, o: ThreadOpts) =>
@@ -306,9 +306,9 @@ function openFooter(t: Thread, o: ThreadOpts): string {
   if (t.kind === 'draft')
     return `<div class="acts">${btn('publish', 'Publish', { cls: 'pri', icon: 'publish' })}${btn('save-draft', 'Save')}${btn('delete', 'Discard', { cls: 'ghost push', icon: 'trash' })}</div>`;
   if (t.status === 'deleted') return '';
-  const said = claudeStatus(t, !!o.listening);
+  const said = agentStatus(t, o.listening ?? new Set());
   const agent = said
-    ? `<p class="agent-st ${said.tone}" role="status">${icon('claude')}<span>${escapeHtml(said.text)}</span></p>`
+    ? `<p class="agent-st ${said.tone}" role="status">${icon('agent')}<span>${escapeHtml(said.text)}</span></p>`
     : '';
   const reply = `<div class="inp"><textarea rows="1" placeholder="Reply…" aria-label="Reply" data-reply="${escapeHtml(t.id)}" data-keep="reply:${escapeHtml(t.id)}"></textarea><button class="send" data-act="reply" aria-label="Send reply" title="Send (⌘↵)" disabled>${icon('send')}</button></div>`;
   const status =
@@ -406,21 +406,28 @@ function groupHead(g: PageGroup, site: string): string {
   return `<button class="grp" data-act="goto-page" data-v="${escapeHtml(g.page)}" data-site="${escapeHtml(g.site)}" title="Go to ${escapeHtml(g.page)}">${icon('page')}<span>${escapeHtml(where + g.page)}</span>${icon('arrow')}</button>`;
 }
 
-export const CLAUDE_PICK_NOTE = "Replies here while a teammate's Claude Code session listens";
+export const ANY_AGENT_PICK_NOTE = 'The first agent session listening on this site takes it';
+export const agentPickNote = (tool: string) =>
+  `Replies here while a teammate's ${tool} session listens`;
 
 /** The @ picker's rows. `index` is the highlighted one. */
 export const pickerHtml = (options: readonly PickOption[], index: number) =>
   options
     .map((o, i) => {
+      const agent = o.kind === 'agent' ? agentOf(o.id) : undefined;
       const [av, name, sub] =
-        o.kind === 'claude'
-          ? [agentAvatar(), 'Claude', CLAUDE_PICK_NOTE]
+        o.kind === 'agent'
+          ? [
+              agentAvatar(),
+              agent ? agent.name : 'Any agent',
+              agent ? agentPickNote(agent.tool) : ANY_AGENT_PICK_NOTE,
+            ]
           : [
               avatar(o.person.name || o.person.email, o.person.email),
               o.person.name || o.person.email,
               o.person.email,
             ];
-      return `<div class="po${i === index ? ' on' : ''}${o.kind === 'claude' ? ' agent' : ''}" role="option" id="mp-${i}" aria-selected="${i === index}" data-act="pick-mention" data-v="${i}">${av}<span class="pn"><b>${escapeHtml(name)}</b><small>${escapeHtml(sub)}</small></span></div>`;
+      return `<div class="po${i === index ? ' on' : ''}${o.kind === 'agent' ? ' agent' : ''}" role="option" id="mp-${i}" aria-selected="${i === index}" data-act="pick-mention" data-v="${i}">${av}<span class="pn"><b>${escapeHtml(name)}</b><small>${escapeHtml(sub)}</small></span></div>`;
     })
     .join('');
 

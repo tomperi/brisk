@@ -1,9 +1,24 @@
 /** Shared by the server (which resolves and stores mentions) and the widget
  *  (which renders them and offers the @ picker). Pure: no DOM, no db. */
 
-/** The reserved handle for the local Claude Code agent. A teammate whose email
- *  starts with `claude@` is still taggable by full email. */
-export const CLAUDE = 'claude';
+/** The coding agents a comment can tag, each run as a local session through the
+ *  Brisk skill and CLI. Their handles are reserved: a teammate whose email
+ *  starts with one (`codex@`) is still taggable by full email. */
+export const AGENTS = [
+  { id: 'claude', name: 'Claude', tool: 'Claude Code' },
+  { id: 'codex', name: 'Codex', tool: 'Codex CLI' },
+  { id: 'opencode', name: 'OpenCode', tool: 'OpenCode' },
+  { id: 'gemini', name: 'Gemini', tool: 'Gemini CLI' },
+  { id: 'cursor', name: 'Cursor', tool: 'Cursor CLI' },
+  { id: 'copilot', name: 'Copilot', tool: 'GitHub Copilot CLI' },
+] as const;
+export type Agent = (typeof AGENTS)[number];
+export type AgentId = Agent['id'];
+/** `@agent`: whichever listening agent session claims the thread first takes it. */
+export const ANY_AGENT = 'agent';
+
+export const agentOf = (id: unknown): Agent | undefined => AGENTS.find((a) => a.id === id);
+export const isAgentId = (id: unknown): id is AgentId => !!agentOf(id);
 
 export interface Person {
   email: string;
@@ -25,7 +40,7 @@ export function mentionTokens(text: string): string[] {
 }
 
 /** The handle → email map: full emails always, a local part only when exactly
- *  one person has it. `claude` always means the agent. */
+ *  one person has it. Agent handles and `agent` always mean the agents. */
 export function handleMap(people: readonly Person[]): Map<string, string> {
   const map = new Map<string, string>();
   const locals = new Map<string, string[]>();
@@ -37,11 +52,12 @@ export function handleMap(people: readonly Person[]): Map<string, string> {
     locals.set(local, [...(locals.get(local) ?? []), email]);
   }
   for (const [local, emails] of locals) if (emails.length === 1) map.set(local, emails[0]!);
-  map.set(CLAUDE, CLAUDE);
+  for (const a of AGENTS) map.set(a.id, a.id);
+  map.set(ANY_AGENT, ANY_AGENT);
   return map;
 }
 
-/** Who the text tags: emails (and `claude`), deduped, in order. Handles that
+/** Who the text tags: emails, agent ids and `agent`, deduped, in order. Handles that
  *  match nobody stay plain text — `@media` in a CSS note is not an error. */
 export function resolveMentions(text: string, people: readonly Person[]): string[] {
   const map = handleMap(people);
@@ -93,26 +109,83 @@ export interface Entry {
   deleted?: unknown;
 }
 
+/** An `@agent` thread's claim: the agent session that took it, and when. */
+export interface Claim {
+  agent: string;
+  at: string;
+}
+
 const mentionsOf = (e: Entry): string[] =>
   Array.isArray(e.mentions) ? e.mentions.filter((m): m is string => typeof m === 'string') : [];
 
-/** True when Claude should answer this thread now: someone tagged @claude in
- *  it, and the newest message since then is from a person, not from Claude.
- *  Reactions and deleted entries do not count as messages. */
-export function awaitingClaude(top: Entry, replies: readonly Entry[]): boolean {
-  const said = [top, ...replies]
+/** The thread's messages, oldest first. Reactions and deleted entries do not count. */
+const messages = (top: Entry, replies: readonly Entry[]): Entry[] =>
+  [top, ...replies]
     .filter((e) => !e.deleted && !e.reaction)
     .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
-  const tagged = said.findIndex((e) => mentionsOf(e).includes(CLAUDE));
-  if (tagged < 0) return false;
-  return said[said.length - 1]!.agent !== CLAUDE;
+
+/** How long an unanswered `@agent` claim holds before another session may take it. */
+export const CLAIM_MS = 10 * 60_000;
+
+export const liveClaim = (claim: Claim | null | undefined, now: number): Claim | null =>
+  claim && isAgentId(claim.agent) && now - Date.parse(claim.at) < CLAIM_MS ? claim : null;
+
+/** The agents that follow a thread: each one tagged by name, and for an `@agent`
+ *  tag the first agent that answered after it, else a live claim, else `agent`
+ *  (any agent may take it). */
+export function followers(
+  top: Entry,
+  replies: readonly Entry[],
+  claim: Claim | null = null,
+  now = Date.now(),
+): string[] {
+  const said = messages(top, replies);
+  const out: string[] = [];
+  let anyFrom = -1;
+  said.forEach((e, i) => {
+    for (const m of mentionsOf(e)) {
+      if (isAgentId(m) && !out.includes(m)) out.push(m);
+      if (m === ANY_AGENT && anyFrom < 0) anyFrom = i;
+    }
+  });
+  if (anyFrom >= 0) {
+    const answered = said.slice(anyFrom).find((e) => isAgentId(e.agent))?.agent as
+      | string
+      | undefined;
+    const taker = answered ?? liveClaim(claim, now)?.agent ?? ANY_AGENT;
+    if (!out.includes(taker)) out.push(taker);
+  }
+  return out;
 }
 
-/** True when any message in the thread tagged @claude. */
-export const followedByClaude = (top: Entry, replies: readonly Entry[]): boolean =>
-  [top, ...replies].some((e) => !e.deleted && mentionsOf(e).includes(CLAUDE));
+/** True when the newest message is from a person. Agents answer people, never
+ *  each other, so two agents in one thread cannot loop. */
+export function waitsOnAgent(top: Entry, replies: readonly Entry[]): boolean {
+  const said = messages(top, replies);
+  return said.length > 0 && !isAgentId(said[said.length - 1]!.agent);
+}
 
-/** How long a Claude heartbeat counts as "listening". Wider than the poll
+/** True when agent `id` should answer the thread now: it follows it, or the
+ *  thread waits on any agent, and the newest message is from a person. */
+export function awaitingAgent(
+  id: AgentId,
+  top: Entry,
+  replies: readonly Entry[],
+  claim: Claim | null = null,
+  now = Date.now(),
+): boolean {
+  if (!waitsOnAgent(top, replies)) return false;
+  const f = followers(top, replies, claim, now);
+  return f.includes(id) || f.includes(ANY_AGENT);
+}
+
+/** True when any message in the thread tagged an agent. */
+export const followedByAgent = (top: Entry, replies: readonly Entry[]): boolean =>
+  [top, ...replies].some(
+    (e) => !e.deleted && mentionsOf(e).some((m) => isAgentId(m) || m === ANY_AGENT),
+  );
+
+/** How long an agent heartbeat counts as "listening". Wider than the poll
  *  interval because a session goes quiet while it edits and redeploys. */
 export const LISTENING_MS = 120_000;
 

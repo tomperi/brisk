@@ -1,5 +1,6 @@
 import { anchorLines, anchorOfRecord, type Anchor, type AnchorFields } from './anchor';
 import { isUnread } from './inbox';
+import type { Claim } from './mentions';
 
 export type Status = 'open' | 'resolved' | 'deleted';
 export type Filter = 'unread' | Status;
@@ -50,7 +51,7 @@ export interface Reply {
   createdAt: string;
   reactions: Reaction[];
   mentions: string[];
-  /** `'claude'` on a post by the Claude Code agent, else empty. */
+  /** The agent id (`claude`, `codex`, …) on a post by an agent session, else empty. */
   agent: string;
   onBehalfOfName: string;
 }
@@ -74,6 +75,8 @@ export interface Thread {
   mentions: string[];
   agent: string;
   onBehalfOfName: string;
+  /** The agent session that took an `@agent` thread, until one answers. */
+  claim: Claim | null;
   reaction: Emoji | null;
   createdAt: string;
   activityAt: string;
@@ -130,6 +133,12 @@ export const pageHref = (page: string, site: string, top: Where): string =>
   onSubdomain(top) && site !== top.site ? `/s/${site}${page}` : page;
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+const claimOf = (v: unknown): Claim | null => {
+  const c = v as Partial<Claim> | null | undefined;
+  return typeof c?.agent === 'string' && typeof c.at === 'string'
+    ? { agent: c.agent, at: c.at }
+    : null;
+};
 const strs = (v: unknown): string[] =>
   Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
 const later = (a: string, b: string) => (Date.parse(b) > Date.parse(a) ? b : a);
@@ -183,6 +192,7 @@ export function buildThreads(input: {
       mentions: [],
       agent: '',
       onBehalfOfName: '',
+      claim: null,
       reaction: null,
       createdAt: d.createdAt,
       activityAt: d.createdAt,
@@ -228,6 +238,7 @@ export function buildThreads(input: {
           mentions: strs(d.mentions),
           agent: str(d.agent),
           onBehalfOfName: str(d.onBehalfOfName),
+          claim: claimOf(d.claim),
           reaction: parseEmoji(d.reaction),
           createdAt: d.createdAt,
           activityAt: own

@@ -1,16 +1,22 @@
-/** Pure helpers behind the widget's @ picker, Claude status and mention inbox. */
+/** Pure helpers behind the widget's @ picker, agent status and mention inbox. */
 import {
-  awaitingClaude,
-  CLAUDE,
-  followedByClaude,
+  agentOf,
+  AGENTS,
+  ANY_AGENT,
+  followers,
+  isAgentId,
   isListening,
   LISTENING_MS,
   resolveMentions,
+  waitsOnAgent,
+  type AgentId,
   type Person,
 } from './mentions';
 import type { Thread } from './threads';
 
-export type PickOption = { kind: 'claude' } | { kind: 'person'; person: Person };
+export type PickOption =
+  | { kind: 'agent'; id: AgentId | typeof ANY_AGENT }
+  | { kind: 'person'; person: Person };
 
 // Same opening rule as the server's tokenizer, anchored at the caret.
 const QUERY = /(^|[^\w@.+-])@([a-z0-9._%+-]*(?:@[a-z0-9.-]*)?)$/i;
@@ -23,13 +29,14 @@ export function mentionQuery(text: string, caret: number): { start: number; quer
   return { start: m.index + m[1]!.length, query: m[2]!.toLowerCase() };
 }
 
-/** Who the picker offers for a query: Claude first when it matches, then
- *  people by name or email prefix. The viewer is never offered. */
+/** Who the picker offers for a query: agents first when they match (a bare `@`
+ *  offers only "Any agent"), then people by name or email prefix. The viewer
+ *  is never offered. */
 export function pickOptions(
   query: string,
   people: readonly Person[],
   me: string,
-  limit = 6,
+  limit = 8,
 ): PickOption[] {
   const q = query.toLowerCase();
   const self = me.trim().toLowerCase();
@@ -45,8 +52,15 @@ export function pickOptions(
     .filter((x) => x.s > 0)
     .sort((a, b) => b.s - a.s || a.i - b.i)
     .map(({ person }): PickOption => ({ kind: 'person', person }));
-  const claude: PickOption[] = CLAUDE.startsWith(q) ? [{ kind: 'claude' }] : [];
-  return [...claude, ...ranked].slice(0, limit);
+  const agents: PickOption[] = q
+    ? [
+        ...AGENTS.filter((a) => a.id.startsWith(q) || a.name.toLowerCase().startsWith(q)).map(
+          (a): PickOption => ({ kind: 'agent', id: a.id }),
+        ),
+        ...(ANY_AGENT.startsWith(q) ? [{ kind: 'agent', id: ANY_AGENT } as PickOption] : []),
+      ]
+    : [{ kind: 'agent', id: ANY_AGENT }];
+  return [...agents, ...ranked].slice(0, limit);
 }
 
 /** Replaces the `@query` at `start` (and the rest of a handle the caret sits
@@ -67,41 +81,82 @@ export function insertMention(
   };
 }
 
-const beatAt = (beat: unknown): unknown => (beat as { at?: unknown } | null | undefined)?.at;
+type Beat = { id?: unknown; at?: unknown } | null | undefined;
 
-/** True while a Claude Code session refreshes the site's heartbeat doc. */
-export const claudeListening = (beat: unknown, now: number): boolean =>
-  isListening(beatAt(beat), now);
+/** The agents whose sessions refresh a heartbeat doc on the site. */
+export const listeningAgents = (beats: Iterable<Beat>, now: number): Set<AgentId> =>
+  new Set(
+    [...beats]
+      .filter((b) => isAgentId(b?.id) && isListening(b?.at, now))
+      .map((b) => b!.id as AgentId),
+  );
 
-/** Milliseconds until a live heartbeat goes stale, or null when it already is. */
-export function staleIn(beat: unknown, now: number): number | null {
-  const at = beatAt(beat);
-  const left = typeof at === 'string' ? Date.parse(at) + LISTENING_MS - now : NaN;
-  return left > 0 ? left : null;
+/** Milliseconds until the first live heartbeat goes stale, or null when none is live. */
+export function staleIn(beats: Iterable<Beat>, now: number): number | null {
+  const lefts = [...beats]
+    .map((b) => (typeof b?.at === 'string' ? Date.parse(b.at) + LISTENING_MS - now : NaN))
+    .filter((n) => n > 0);
+  return lefts.length ? Math.min(...lefts) : null;
 }
 
-export const NOT_LISTENING = 'Waiting for Claude — no Claude session is listening on this site.';
-export const COMPOSE_NOT_LISTENING =
-  'No Claude session is listening on this site yet. Claude replies when a teammate starts one.';
+const nameOf = (id: string) => agentOf(id)?.name ?? 'an agent';
+/** "Claude", "Claude or Codex", "Claude, Codex or Cursor". */
+const names = (ids: readonly string[], join: 'and' | 'or') =>
+  ids.length < 2
+    ? ids.map(nameOf).join('')
+    : `${ids.slice(0, -1).map(nameOf).join(', ')} ${join} ${nameOf(ids[ids.length - 1]!)}`;
 
-export interface ClaudeStatus {
+export interface AgentStatus {
   tone: 'working' | 'waiting' | 'following';
   text: string;
 }
 
-/** The status line under an open thread Claude follows, or null for none.
- *  Claude never answers a resolved thread, so it gets no line. */
-export function claudeStatus(t: Thread, listening: boolean): ClaudeStatus | null {
-  if (t.kind === 'draft' || t.status !== 'open' || !followedByClaude(t, t.replies)) return null;
-  if (awaitingClaude(t, t.replies))
-    return listening
-      ? { tone: 'working', text: 'Claude is working on it…' }
-      : { tone: 'waiting', text: NOT_LISTENING };
-  return listening ? { tone: 'following', text: 'Claude is following this thread' } : null;
+/** The status line under an open thread agents follow, or null for none.
+ *  Agents never answer a resolved thread, so it gets no line. */
+export function agentStatus(t: Thread, listening: ReadonlySet<string>): AgentStatus | null {
+  if (t.kind === 'draft' || t.status !== 'open') return null;
+  const f = followers(t, t.replies, t.claim);
+  if (!f.length) return null;
+  const named = f.filter(isAgentId);
+  const any = f.includes(ANY_AGENT);
+  const live = named.filter((id) => listening.has(id));
+  if (waitsOnAgent(t, t.replies)) {
+    if (live.length)
+      return {
+        tone: 'working',
+        text: `${names(live, 'and')} ${live.length > 1 ? 'are' : 'is'} working on it…`,
+      };
+    if (any && listening.size) return { tone: 'working', text: 'An agent is picking it up…' };
+    const who = named.length ? names(named, 'or') : '';
+    return {
+      tone: 'waiting',
+      text:
+        any && !named.length
+          ? 'Waiting for an agent — no agent session is listening on this site.'
+          : `Waiting for ${who} — no ${who} session is listening on this site.`,
+    };
+  }
+  return live.length
+    ? {
+        tone: 'following',
+        text: `${names(live, 'and')} ${live.length > 1 ? 'are' : 'is'} following this thread`,
+      }
+    : null;
 }
 
-export const tagsClaude = (text: string, people: readonly Person[]): boolean =>
-  resolveMentions(text, people).includes(CLAUDE);
+/** The hint under a comment box whose text tags agents that no session listens for. */
+export function composeHint(
+  text: string,
+  people: readonly Person[],
+  listening: ReadonlySet<string>,
+): string | null {
+  const tagged = resolveMentions(text, people);
+  if (tagged.includes(ANY_AGENT) && !listening.size)
+    return 'No agent session is listening on this site yet. An agent replies when a teammate starts one.';
+  const idle = tagged.filter((id) => isAgentId(id) && !listening.has(id));
+  if (!idle.length) return null;
+  return `No ${names(idle, 'or')} session is listening on this site yet. It replies when a teammate starts one.`;
+}
 
 export interface MentionItem {
   site: string;

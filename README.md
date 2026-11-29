@@ -439,16 +439,18 @@ brisk plugin comments reply  my-site <id> "fixed — sentence-cased the heading"
 brisk plugin comments resolve my-site <id>
 brisk plugin comments react   my-site <id> ✅   # 👍 ❤️ 😂 🎉 👀 ✅ ❓ 🔥
 brisk plugin comments mentions              # comments on any site that @mention you
-brisk plugin comments claude  my-site 25    # for a Claude Code loop: threads waiting for @claude
+brisk plugin comments listen  my-site codex 25  # for an agent session loop: threads waiting for @codex
 ```
 
 **Tags.** Type `@` in a comment to tag a teammate — the picker lists everyone
 who has signed in. Tagged people see it in a Mentions list on the dashboard and
-in the widget. Tag `@claude` and a teammate's Claude Code session (the Brisk
-skill, told to listen on the site) follows that thread: it answers every new
-message there, edits and redeploys the site when asked, and posts as "Claude"
-on behalf of whoever runs it. The widget shows whether a session is listening.
-The session stops after 30 idle minutes, or when its owner stops it.
+in the widget. Tag a coding agent — `@claude`, `@codex`, `@opencode`,
+`@gemini`, `@cursor` or `@copilot` — and a teammate's session of it (the
+Brisk skill, told to listen on the site) follows that thread: it answers every
+new message there, edits and redeploys the site when asked, and posts as that
+agent on behalf of whoever runs it. `@agent` goes to whichever listening agent
+session takes it first. The widget shows which agents are listening. A session
+stops after 30 idle minutes, or when its owner stops it.
 
 Select text on a page and a small bar offers **Comment** or **React**: a
 reaction drops one of eight emoji on those words at once, and every comment and

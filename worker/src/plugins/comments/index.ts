@@ -3,7 +3,17 @@ import type { User } from '../../env';
 import { PLUGIN_COLLECTION_PREFIX, type Plugin, type PluginActionCtx } from '../types';
 import { ANCHOR_ARGS, anchorFields, anchorLines, parseAnchor } from './anchor';
 import { seenDocId } from './inbox';
-import { awaitingClaude, CLAUDE, resolveMentions } from './mentions';
+import {
+  AGENTS,
+  agentOf,
+  ANY_AGENT,
+  awaitingAgent,
+  followers,
+  isAgentId,
+  resolveMentions,
+  type AgentId,
+  type Claim,
+} from './mentions';
 import { listUsers } from '../../users';
 import {
   buildThreads,
@@ -50,10 +60,11 @@ async function requireComment(store: DocStore, site: string, id: string): Promis
 
 /** `as` is a self-asserted label, like the deploy owner: it marks a post as
  *  the agent's so threads know who spoke last. It grants nothing. */
-function agentArg(raw: string | undefined): typeof CLAUDE | null {
+function agentArg(raw: string | undefined, name = 'as'): AgentId | null {
   if (!raw) return null;
-  if (raw !== CLAUDE) throw new Error(`unknown as: ${raw} (only "${CLAUDE}")`);
-  return CLAUDE;
+  if (!isAgentId(raw))
+    throw new Error(`unknown ${name}: ${raw} (one of ${AGENTS.map((a) => a.id).join(', ')})`);
+  return raw;
 }
 
 function reactionArg(raw: string | undefined): Emoji | null {
@@ -104,7 +115,8 @@ async function create(ctx: PluginActionCtx, args: Record<string, string>): Promi
   const reactTo =
     reaction && args.parentId ? await reactionTarget(store, site, args.parentId, args.reactTo) : '';
   const agent = agentArg(args.as);
-  const by = agent ? `Claude (via ${authorOf(ctx.user)})` : authorOf(ctx.user);
+  const agentName = agent ? agentOf(agent)!.name : '';
+  const by = agent ? `${agentName} (via ${authorOf(ctx.user)})` : authorOf(ctx.user);
   const mentions = text ? resolveMentions(text, await listUsers(ctx.platform.db)) : [];
   const fields = {
     text,
@@ -121,8 +133,8 @@ async function create(ctx: PluginActionCtx, args: Record<string, string>): Promi
     ...(agent
       ? {
           agent,
-          createdBy: 'Claude',
-          createdByEmail: CLAUDE,
+          createdBy: agentName,
+          createdByEmail: agent,
           onBehalfOf: ctx.user.email,
           onBehalfOfName: authorOf(ctx.user),
         }
@@ -452,32 +464,69 @@ async function mentionsOfMe(ctx: PluginActionCtx): Promise<unknown> {
 const POLL_MS = 2_000;
 const MAX_WAIT_S = 25;
 
-async function heartbeat(ctx: PluginActionCtx, store: DocStore, site: string): Promise<void> {
+async function heartbeat(
+  ctx: PluginActionCtx,
+  store: DocStore,
+  site: string,
+  agent: AgentId,
+): Promise<void> {
   const fields = { at: new Date().toISOString(), by: authorOf(ctx.user), byEmail: ctx.user.email };
-  const existing = await store.get(site, AGENT, CLAUDE);
+  const existing = await store.get(site, AGENT, agent);
   const doc = existing
-    ? await store.update(site, AGENT, CLAUDE, fields)
-    : await store.create(site, AGENT, fields, { id: CLAUDE }).catch(async (err: unknown) => {
+    ? await store.update(site, AGENT, agent, fields)
+    : await store.create(site, AGENT, fields, { id: agent }).catch(async (err: unknown) => {
         // A second session raced us to the first heartbeat; theirs is as good.
-        if (await store.get(site, AGENT, CLAUDE)) return null;
+        if (await store.get(site, AGENT, agent)) return null;
         throw err;
       });
   if (doc) ctx.publish(site, { collection: AGENT, event: existing ? 'update' : 'create', doc });
 }
 
-async function waitingThreads(store: DocStore, site: string): Promise<Thread[]> {
+const claimOf = (d: Doc): Claim | null => {
+  const c = d.claim as Partial<Claim> | undefined;
+  return c && typeof c.agent === 'string' && typeof c.at === 'string'
+    ? { agent: c.agent, at: c.at }
+    : null;
+};
+
+/** Takes an unanswered `@agent` thread for `agent`; false when another session got it first. */
+async function claim(ctx: PluginActionCtx, store: DocStore, site: string, d: Doc, agent: AgentId) {
+  const doc = await store.update(
+    site,
+    COMMENTS,
+    d.id,
+    { claim: { agent, at: new Date().toISOString() } },
+    { ifUpdatedAt: d.updatedAt },
+  );
+  if (doc) ctx.publish(site, { collection: COMMENTS, event: 'update', doc });
+  return !!doc;
+}
+
+async function waitingThreads(
+  ctx: PluginActionCtx,
+  store: DocStore,
+  site: string,
+  agent: AgentId,
+): Promise<Thread[]> {
   const docs = await store.list(site, COMMENTS, { limit: 500, sort: '-created' });
   const replies = new Map<string, Doc[]>();
   for (const d of docs) {
     if (d.parentId)
       replies.set(String(d.parentId), [...(replies.get(String(d.parentId)) ?? []), d]);
   }
-  const waiting = new Set(
-    docs
-      .filter((d) => !d.parentId && !d.deleted && !d.resolved)
-      .filter((d) => awaitingClaude(d, replies.get(d.id) ?? []))
-      .map((d) => d.id),
-  );
+  const now = Date.now();
+  const waiting = new Set<string>();
+  for (const d of docs) {
+    if (d.parentId || d.deleted || d.resolved) continue;
+    const rs = replies.get(d.id) ?? [];
+    const c = claimOf(d);
+    if (!awaitingAgent(agent, d, rs, c, now)) continue;
+    const fs = followers(d, rs, c, now);
+    // An `@agent` thread no agent holds yet: claim it, so two sessions never both answer.
+    if (!fs.includes(agent) && fs.includes(ANY_AGENT) && !(await claim(ctx, store, site, d, agent)))
+      continue;
+    waiting.add(d.id);
+  }
   if (!waiting.size) return [];
   return buildThreads({ site, drafts: [], docs, seen: {}, me: '' }).filter((t) =>
     waiting.has(t.id),
@@ -485,25 +534,29 @@ async function waitingThreads(store: DocStore, site: string): Promise<Thread[]> 
 }
 
 /**
- * The local Claude Code loop's one call: mark Claude as listening on the site,
- * then return every open thread whose newest message since an @claude tag is
- * from a person. With `wait`, holds the request until one appears.
+ * A local agent session's one call: mark that agent as listening on the site,
+ * then return every open thread waiting for it (tagged by name, or `@agent`
+ * and now claimed by it) whose newest message is from a person. With `wait`,
+ * holds the request until one appears.
  */
-async function claudeListen(ctx: PluginActionCtx, args: Record<string, string>): Promise<string> {
+async function listen(ctx: PluginActionCtx, args: Record<string, string>): Promise<string> {
   const site = args.site;
   if (!site) throw new Error('site is required');
+  const agent = agentArg(args.agent, 'agent');
+  if (!agent) throw new Error('agent is required');
   const wait = Math.min(Math.max(Number(args.wait ?? 0) || 0, 0), MAX_WAIT_S);
   const store = new DocStore(ctx.platform.db);
-  await heartbeat(ctx, store, site);
+  await heartbeat(ctx, store, site, agent);
   const deadline = Date.now() + wait * 1000;
-  let threads = await waitingThreads(store, site);
+  let threads = await waitingThreads(ctx, store, site, agent);
   while (!threads.length && Date.now() + POLL_MS <= deadline) {
     await new Promise((r) => setTimeout(r, POLL_MS));
-    threads = await waitingThreads(store, site);
+    threads = await waitingThreads(ctx, store, site, agent);
   }
   if (!threads.length) return '';
-  const howTo = `Reply as Claude: brisk plugin comments reply ${site} <id> "<text>" claude`;
-  return [`# ${threads.length} thread(s) on ${site} waiting for Claude`, howTo]
+  const name = agentOf(agent)!.name;
+  const howTo = `Reply as ${name}: brisk plugin comments reply ${site} <id> "<text>" ${agent}`;
+  return [`# ${threads.length} thread(s) on ${site} waiting for ${name}`, howTo]
     .concat(threads.map(threadMarkdown))
     .join('\n\n');
 }
@@ -553,7 +606,10 @@ export const comments: Plugin = {
         siteArg,
         idArg,
         { name: 'text', required: true },
-        { name: 'as', help: 'claude — post as the Claude agent (shown "Claude, via you")' },
+        {
+          name: 'as',
+          help: `post as an agent: ${AGENTS.map((a) => a.id).join(', ')} (shown "<Agent> via you")`,
+        },
       ],
       render: 'json',
       handler: reply,
@@ -614,11 +670,15 @@ export const comments: Plugin = {
       columns: ['site', 'threadId', 'author', 'unread', 'text'],
       handler: mentionsOfMe,
     },
-    claude: {
-      summary: 'for the Claude Code loop: mark Claude listening, list threads waiting for it',
-      args: [siteArg, { name: 'wait', help: `seconds to hold for new work (0-${MAX_WAIT_S})` }],
+    listen: {
+      summary: 'for an agent session loop: mark the agent listening, list threads waiting for it',
+      args: [
+        siteArg,
+        { name: 'agent', required: true, help: AGENTS.map((a) => a.id).join(' | ') },
+        { name: 'wait', help: `seconds to hold for new work (0-${MAX_WAIT_S})` },
+      ],
       render: 'markdown',
-      handler: claudeListen,
+      handler: listen,
     },
     export: {
       summary: 'export comments as markdown for an agent',

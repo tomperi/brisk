@@ -1,22 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import {
-  claudeListening,
-  claudeStatus,
+  agentStatus,
+  composeHint,
   insertMention,
+  listeningAgents,
   mentionHref,
   mentionQuery,
-  NOT_LISTENING,
   parseMentionItems,
   pickOptions,
   staleIn,
-  tagsClaude,
   takeDeepLink,
   unreadMentionCount,
   type MentionItem,
 } from '../src/plugins/comments/mention-ui';
 import {
-  awaitingClaude,
-  followedByClaude,
+  awaitingAgent,
+  followedByAgent,
+  followers,
   handleFor,
   handleMap,
   LISTENING_MS,
@@ -72,8 +72,9 @@ const opts: ThreadOpts = {
   surface: 'panel',
   elsewhere: '',
   people: PEOPLE,
-  listening: false,
+  listening: new Set(),
 };
+const NOT_LISTENING = 'Waiting for Claude — no Claude session is listening on this site.';
 const text = (html: string) => html.replace(/<[^>]+>/g, '');
 
 describe('mention tokens and handles', () => {
@@ -84,19 +85,23 @@ describe('mention tokens and handles', () => {
     ]);
   });
 
-  it('keeps a local part only when one person has it, and reserves claude', () => {
-    const map = handleMap([...PEOPLE, { email: 'claude@example.com', name: 'Claude Person' }]);
+  it('keeps a local part only when one person has it, and reserves the agent handles', () => {
+    const map = handleMap([...PEOPLE, { email: 'codex@example.com', name: 'Codex Person' }]);
     expect(map.get('ana')).toBe('ana@example.com');
     expect(map.has('bo')).toBe(false);
-    expect(map.get('claude')).toBe('claude');
+    for (const h of ['claude', 'codex', 'opencode', 'gemini', 'cursor', 'copilot', 'agent'])
+      expect(map.get(h)).toBe(h);
+    expect(map.get('codex@example.com')).toBe('codex@example.com');
     expect(handleFor('ana@example.com', PEOPLE)).toBe('ana');
     expect(handleFor('bo@other.org', PEOPLE)).toBe('bo@other.org');
   });
 
   it('resolves each person once, in order, and leaves unknown handles alone', () => {
-    expect(resolveMentions('@ana @media @claude @ana', PEOPLE)).toEqual([
+    expect(resolveMentions('@ana @media @claude @Codex @agent @ana', PEOPLE)).toEqual([
       'ana@example.com',
       'claude',
+      'codex',
+      'agent',
     ]);
   });
 
@@ -110,30 +115,55 @@ describe('mention tokens and handles', () => {
   });
 });
 
-describe('awaitingClaude and followedByClaude', () => {
+describe('agents following a thread', () => {
   const top = { createdAt: at(0), mentions: ['claude'] };
+  const now = Date.parse(at(30));
 
   it('waits while a person spoke last after the tag, ignoring reactions and deleted posts', () => {
-    expect(awaitingClaude(top, [])).toBe(true);
-    expect(awaitingClaude(top, [{ createdAt: at(1), agent: 'claude' }])).toBe(false);
+    expect(awaitingAgent('claude', top, [])).toBe(true);
+    expect(awaitingAgent('codex', top, [])).toBe(false);
+    expect(awaitingAgent('claude', top, [{ createdAt: at(1), agent: 'claude' }])).toBe(false);
     expect(
-      awaitingClaude(top, [
+      awaitingAgent('claude', top, [
         { createdAt: at(1), agent: 'claude' },
         { createdAt: at(2), reaction: '👍' },
         { createdAt: at(3), deleted: true },
       ]),
     ).toBe(false);
-    expect(awaitingClaude(top, [{ createdAt: at(1), agent: 'claude' }, { createdAt: at(2) }])).toBe(
-      true,
-    );
+    expect(
+      awaitingAgent('claude', top, [{ createdAt: at(1), agent: 'claude' }, { createdAt: at(2) }]),
+    ).toBe(true);
   });
 
-  it('follows a thread only when a live post tagged claude', () => {
-    expect(awaitingClaude({ createdAt: at(0) }, [])).toBe(false);
-    expect(
-      followedByClaude({ createdAt: at(0) }, [{ createdAt: at(1), mentions: ['claude'] }]),
-    ).toBe(true);
-    expect(followedByClaude({ ...top, deleted: true }, [])).toBe(false);
+  it('answers people, never another agent, so two tagged agents cannot loop', () => {
+    const both = { createdAt: at(0), mentions: ['claude', 'codex'] };
+    expect(awaitingAgent('codex', both, [])).toBe(true);
+    expect(awaitingAgent('codex', both, [{ createdAt: at(1), agent: 'claude' }])).toBe(false);
+    expect(followers(both, [])).toEqual(['claude', 'codex']);
+  });
+
+  it('gives an @agent thread to any agent until one claims or answers it', () => {
+    const any = { createdAt: at(0), mentions: ['agent'] };
+    expect(followers(any, [], null, now)).toEqual(['agent']);
+    expect(awaitingAgent('gemini', any, [], null, now)).toBe(true);
+    const claim = { agent: 'codex', at: at(25) };
+    expect(followers(any, [], claim, now)).toEqual(['codex']);
+    expect(awaitingAgent('gemini', any, [], claim, now)).toBe(false);
+    expect(awaitingAgent('codex', any, [], claim, now)).toBe(true);
+    // A claim nobody answered lapses, and the thread is open to any agent again.
+    expect(followers(any, [], { agent: 'codex', at: at(0) }, now)).toEqual(['agent']);
+    const answered = [{ createdAt: at(1), agent: 'cursor' }, { createdAt: at(2) }];
+    expect(followers(any, answered, claim, now)).toEqual(['cursor']);
+    expect(awaitingAgent('cursor', any, answered, null, now)).toBe(true);
+    expect(awaitingAgent('codex', any, answered, null, now)).toBe(false);
+  });
+
+  it('follows a thread only when a live post tagged an agent', () => {
+    expect(awaitingAgent('claude', { createdAt: at(0) }, [])).toBe(false);
+    expect(followedByAgent({ createdAt: at(0) }, [{ createdAt: at(1), mentions: ['agent'] }])).toBe(
+      true,
+    );
+    expect(followedByAgent({ ...top, deleted: true }, [])).toBe(false);
   });
 });
 
@@ -152,11 +182,20 @@ describe('mentionQuery', () => {
 });
 
 describe('pickOptions', () => {
-  it('puts Claude first when it matches, then name and email prefixes, never me', () => {
+  it('puts matching agents first, then name and email prefixes, never me', () => {
     const empty = pickOptions('', PEOPLE, ME);
-    expect(empty[0]).toEqual({ kind: 'claude' });
-    expect(empty.map((o) => (o.kind === 'claude' ? 'claude' : o.person.email))).not.toContain(ME);
-    expect(pickOptions('cl', PEOPLE, ME)).toEqual([{ kind: 'claude' }]);
+    expect(empty[0]).toEqual({ kind: 'agent', id: 'agent' });
+    expect(empty.filter((o) => o.kind === 'agent')).toHaveLength(1);
+    expect(empty.map((o) => (o.kind === 'agent' ? o.id : o.person.email))).not.toContain(ME);
+    expect(pickOptions('cl', PEOPLE, ME)).toEqual([{ kind: 'agent', id: 'claude' }]);
+    expect(pickOptions('c', [], ME).map((o) => o.kind === 'agent' && o.id)).toEqual([
+      'claude',
+      'codex',
+      'cursor',
+      'copilot',
+    ]);
+    expect(pickOptions('open', [], ME)).toEqual([{ kind: 'agent', id: 'opencode' }]);
+    expect(pickOptions('ag', [], ME)).toEqual([{ kind: 'agent', id: 'agent' }]);
   });
 
   it('ranks a name or email prefix above a later-word match', () => {
@@ -185,35 +224,53 @@ describe('insertMention', () => {
   });
 });
 
-describe('Claude listening state', () => {
+describe('agent listening state', () => {
   const now = Date.parse(at(10));
+  const fresh = (id: string) => ({ id, at: new Date(now - 1000).toISOString() });
 
-  it('counts a fresh heartbeat as listening and says when it goes stale', () => {
-    const beat = { at: new Date(now - 1000).toISOString() };
-    expect(claudeListening(beat, now)).toBe(true);
-    expect(staleIn(beat, now)).toBe(LISTENING_MS - 1000);
-    const old = { at: new Date(now - LISTENING_MS).toISOString() };
-    expect(claudeListening(old, now)).toBe(false);
-    expect(staleIn(old, now)).toBeNull();
-    expect(claudeListening(undefined, now)).toBe(false);
-    expect(staleIn({ at: 42 }, now)).toBeNull();
+  it('counts fresh heartbeats per agent and says when the first goes stale', () => {
+    const old = { id: 'codex', at: new Date(now - LISTENING_MS).toISOString() };
+    expect([...listeningAgents([fresh('claude'), old, { id: 'nope', at: at(10) }], now)]).toEqual([
+      'claude',
+    ]);
+    expect(staleIn([fresh('claude'), old], now)).toBe(LISTENING_MS - 1000);
+    expect(staleIn([old], now)).toBeNull();
+    expect(staleIn([{ at: 42 }], now)).toBeNull();
   });
 
-  it('picks the status line from who spoke last and whether Claude listens', () => {
+  it('picks the status line from who spoke last and which agents listen', () => {
     const asked = threadOf([doc('a', 0, { mentions: ['claude'] })]);
-    expect(claudeStatus(asked, true)?.tone).toBe('working');
-    expect(claudeStatus(asked, false)).toEqual({ tone: 'waiting', text: NOT_LISTENING });
+    expect(agentStatus(asked, new Set(['claude']))?.text).toBe('Claude is working on it…');
+    expect(agentStatus(asked, new Set(['codex']))).toEqual({
+      tone: 'waiting',
+      text: NOT_LISTENING,
+    });
     const answered = threadOf([doc('a', 0, { mentions: ['claude'] }), claudeReply('r', 1)]);
-    expect(claudeStatus(answered, true)?.tone).toBe('following');
-    expect(claudeStatus(answered, false)).toBeNull();
-    expect(claudeStatus(threadOf([doc('a', 0)]), true)).toBeNull();
+    expect(agentStatus(answered, new Set(['claude']))?.tone).toBe('following');
+    expect(agentStatus(answered, new Set())).toBeNull();
+    expect(agentStatus(threadOf([doc('a', 0)]), new Set(['claude']))).toBeNull();
     const resolved = threadOf([doc('a', 0, { mentions: ['claude'], resolved: true })]);
-    expect(claudeStatus(resolved, true)).toBeNull();
+    expect(agentStatus(resolved, new Set(['claude']))).toBeNull();
+    const two = threadOf([doc('a', 0, { mentions: ['claude', 'codex'] })]);
+    expect(agentStatus(two, new Set(['claude', 'codex']))?.text).toBe(
+      'Claude and Codex are working on it…',
+    );
+    expect(agentStatus(two, new Set())?.text).toBe(
+      'Waiting for Claude or Codex — no Claude or Codex session is listening on this site.',
+    );
+    const any = threadOf([doc('a', 0, { mentions: ['agent'] })]);
+    expect(agentStatus(any, new Set(['gemini']))?.text).toBe('An agent is picking it up…');
+    expect(agentStatus(any, new Set())?.text).toBe(
+      'Waiting for an agent — no agent session is listening on this site.',
+    );
   });
 
-  it('tells when a draft tags Claude', () => {
-    expect(tagsClaude('please @Claude look', PEOPLE)).toBe(true);
-    expect(tagsClaude('email claude@example.com', PEOPLE)).toBe(false);
+  it('hints under a box that tags an agent no session listens for', () => {
+    expect(composeHint('please @Claude look', PEOPLE, new Set())).toContain('No Claude session');
+    expect(composeHint('please @claude look', PEOPLE, new Set(['claude']))).toBeNull();
+    expect(composeHint('@agent anyone?', PEOPLE, new Set())).toContain('No agent session');
+    expect(composeHint('@agent anyone?', PEOPLE, new Set(['codex']))).toBeNull();
+    expect(composeHint('email claude@example.com', PEOPLE, new Set())).toBeNull();
   });
 });
 
@@ -327,18 +384,26 @@ describe('mention rendering', () => {
   it('puts the Claude status line in the open thread footer', () => {
     const t = threadOf([doc('a', 0, { mentions: ['claude'] })]);
     expect(text(threadHtml(t, opts))).toContain(NOT_LISTENING);
-    expect(text(threadHtml(t, { ...opts, listening: true }))).toContain('Claude is working on it…');
+    expect(text(threadHtml(t, { ...opts, listening: new Set(['claude']) }))).toContain(
+      'Claude is working on it…',
+    );
     expect(text(threadHtml(t, { ...opts, open: false }))).not.toContain('Claude is');
   });
 
   it('lists Claude and people in the picker, escaped', () => {
     const html = pickerHtml(
-      [{ kind: 'claude' }, { kind: 'person', person: { email: 'x@y.z', name: '<Al>' } }],
-      1,
+      [
+        { kind: 'agent', id: 'codex' },
+        { kind: 'agent', id: 'agent' },
+        { kind: 'person', person: { email: 'x@y.z', name: '<Al>' } },
+      ],
+      2,
     );
-    expect(text(html)).toContain('Claude');
+    expect(text(html)).toContain('Codex');
+    expect(text(html)).toContain('Codex CLI');
+    expect(text(html)).toContain('Any agent');
     expect(html).toContain('&lt;Al&gt;');
-    expect(html).toMatch(/id="mp-1" aria-selected="true"/);
+    expect(html).toMatch(/id="mp-2" aria-selected="true"/);
   });
 });
 

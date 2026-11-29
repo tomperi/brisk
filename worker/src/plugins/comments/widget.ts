@@ -16,21 +16,20 @@ import {
 } from './anchor';
 import { icon } from './icons';
 import {
-  claudeListening,
-  COMPOSE_NOT_LISTENING,
+  composeHint,
   insertMention,
+  listeningAgents,
   mentionHref,
   mentionQuery,
   parseMentionItems,
   pickOptions,
   staleIn,
   takeDeepLink,
-  tagsClaude,
   unreadMentionCount,
   type MentionItem,
   type PickOption,
 } from './mention-ui';
-import { CLAUDE, followedByClaude, handleFor, type Person } from './mentions';
+import { followedByAgent, handleFor, type Person } from './mentions';
 import {
   escapeHtml,
   menuHead,
@@ -142,15 +141,19 @@ import {
   const hasMentions = (t: Thread) =>
     t.mentions.length > 0 || t.replies.some((r) => r.mentions.length > 0);
 
-  /** Sites in view where a Claude Code session is listening, from each site's heartbeat. */
-  let listening = new Set<string>();
+  /** The agents listening on each site in view, from the site's heartbeats. */
+  let listening = new Map<string, ReadonlySet<string>>();
+  const NONE: ReadonlySet<string> = new Set();
+  const listeningOn = (site: string) => listening.get(site) ?? NONE;
   let staleTimer: ReturnType<typeof setTimeout> | undefined;
   function updateListening(v: View) {
     clearTimeout(staleTimer);
     const now = Date.now();
-    listening = new Set(v.sites.filter((site) => claudeListening(on({ site }).beat(), now)));
+    listening = new Map(
+      v.sites.map((site) => [site, listeningAgents(on({ site }).beats().values(), now)]),
+    );
     const lefts = v.sites
-      .map((site) => staleIn(on({ site }).beat(), now))
+      .map((site) => staleIn(on({ site }).beats().values(), now))
       .filter((n): n is number => n !== null);
     if (lefts.length) staleTimer = setTimeout(render, Math.min(...lefts) + 50);
   }
@@ -988,7 +991,7 @@ import {
     elsewhere: rankOf(t) >= 0 ? '' : t.page,
     site: t.site === SITE ? '' : t.site,
     people,
-    listening: listening.has(t.site),
+    listening: listeningOn(t.site),
   });
 
   function openThreadPop(t: Thread, at: DOMRect) {
@@ -1054,7 +1057,7 @@ import {
     const o = pick?.options[i];
     if (!pick || !o) return;
     const ta = pick.ta;
-    const handle = o.kind === 'claude' ? CLAUDE : handleFor(o.person.email, people);
+    const handle = o.kind === 'agent' ? o.id : handleFor(o.person.email, people);
     const next = insertMention(ta.value, pick.start, ta.selectionStart, handle);
     closePicker();
     ta.value = next.text;
@@ -1084,13 +1087,14 @@ import {
     const next = box.nextElementSibling;
     const hint = next?.classList.contains('chint') ? next : null;
     const site = threadById(ta.dataset.reply)?.site ?? SITE;
-    const show = !listening.has(site) && tagsClaude(ta.value, people);
-    if (show && !hint)
+    const text = composeHint(ta.value, people, listeningOn(site));
+    if (text && hint) hint.querySelector('span')!.textContent = text;
+    else if (text)
       box.insertAdjacentHTML(
         'afterend',
-        `<p class="chint" role="status">${icon('claude')}<span>${escapeHtml(COMPOSE_NOT_LISTENING)}</span></p>`,
+        `<p class="chint" role="status">${icon('agent')}<span>${escapeHtml(text)}</span></p>`,
       );
-    else if (!show && hint) hint.remove();
+    else hint?.remove();
   }
 
   function redraw(container: HTMLElement, html: string) {
@@ -2248,15 +2252,15 @@ import {
   document.addEventListener('visibilitychange', () => {
     if (visible() && Date.now() - mentionsAt > 60_000) void refreshMentions();
   });
-  // Realtime pushes heartbeats; a site without it is polled while a thread waits on Claude.
+  // Realtime pushes heartbeats; a site without it is polled while a thread waits on an agent.
   setInterval(() => {
     if (!visible()) return;
     for (const site of shown.sites) {
       const s = on({ site });
-      if (s.live() || !threads.some((t) => t.site === site && followedByClaude(t, t.replies)))
+      if (s.live() || !threads.some((t) => t.site === site && followedByAgent(t, t.replies)))
         continue;
       s.readBeat().catch((err: unknown) =>
-        console.warn('[comments] Claude status unavailable:', err),
+        console.warn('[comments] agent status unavailable:', err),
       );
     }
   }, 20_000);

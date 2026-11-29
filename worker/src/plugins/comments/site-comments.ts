@@ -1,6 +1,6 @@
 import { anchorFields, anchorOfRecord } from './anchor';
 import { seenDocId } from './inbox';
-import { CLAUDE } from './mentions';
+import { isAgentId } from './mentions';
 import { buildThreads, type Draft, type StoredDoc, type Thread } from './threads';
 
 type Handlers = {
@@ -44,8 +44,8 @@ export interface SiteComments {
   listen(sdk: Brisk | null): void;
   /** Whether a realtime feed is on. */
   live(): boolean;
-  /** The Claude listen loop's last heartbeat on this site, if any. */
-  beat(): StoredDoc | undefined;
+  /** Each agent session's last heartbeat on this site, by agent id. */
+  beats(): ReadonlyMap<string, StoredDoc>;
   readBeat(): Promise<void>;
 }
 
@@ -78,16 +78,21 @@ export function siteComments(
   let source: Brisk | null | undefined;
   let unsubscribe: (() => void)[] = [];
   const publishing = new Map<string, Promise<StoredDoc | null>>();
-  let beat: StoredDoc | undefined;
-  const applyBeat = (doc: StoredDoc | undefined) => {
-    beat = doc;
+  let beats = new Map<string, StoredDoc>();
+  const applyBeat = (id: string, doc: StoredDoc | undefined) => {
+    if (!isAgentId(id)) return;
+    beats = new Map(beats);
+    if (doc) beats.set(id, doc);
+    else beats.delete(id);
     ctx.changed();
   };
-  /** A list, not `GET /claude`: with no session ever started there is no doc. */
+  /** A list, not `GET /:agent`: with no session ever started there is no doc. */
   const readBeat = async () => {
     const res = await fetch(`/api/db/${AGENT}?limit=50`, { headers });
     if (!res.ok) throw new Error(`agent heartbeat: ${res.status}`);
-    applyBeat(((await res.json()) as { docs: StoredDoc[] }).docs.find((d) => d.id === CLAUDE));
+    const docs = ((await res.json()) as { docs: StoredDoc[] }).docs;
+    beats = new Map(docs.filter((d) => isAgentId(d.id)).map((d) => [d.id, d]));
+    ctx.changed();
   };
 
   const readComments = async () => {
@@ -151,7 +156,7 @@ export function siteComments(
     console.warn('[comments] comments unavailable:', err),
   );
   void readSeen();
-  readBeat().catch((err: unknown) => console.warn('[comments] Claude status unavailable:', err));
+  readBeat().catch((err: unknown) => console.warn('[comments] agent status unavailable:', err));
 
   return {
     site,
@@ -236,16 +241,16 @@ export function siteComments(
           }),
           sdk.db.collection(SEEN).subscribe({ onCreate: applySeen, onUpdate: applySeen }),
           sdk.db.collection(AGENT).subscribe({
-            onCreate: (d) => d.id === CLAUDE && applyBeat(d),
-            onUpdate: (d) => d.id === CLAUDE && applyBeat(d),
-            onDelete: (id) => id === CLAUDE && applyBeat(undefined),
+            onCreate: (d) => applyBeat(d.id, d),
+            onUpdate: (d) => applyBeat(d.id, d),
+            onDelete: (id) => applyBeat(id, undefined),
           }),
         ];
       }
       if (!first) void refresh();
     },
     live: () => !!source,
-    beat: () => beat,
+    beats: () => beats,
     readBeat,
   };
 }

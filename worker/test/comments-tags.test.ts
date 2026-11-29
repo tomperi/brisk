@@ -26,7 +26,7 @@ type Doc = Record<string, unknown> & { id: string };
 const run = (email: string, action: string, args: Record<string, string>) =>
   comments.actions![action]!.handler(as(email), args) as Promise<unknown>;
 
-const SITES = ['tagsite', 'inboxa', 'inboxb', 'claudesite', 'claudewait'];
+const SITES = ['tagsite', 'inboxa', 'inboxb', 'claudesite', 'claudewait', 'anysite'];
 
 beforeAll(async () => {
   for (const site of SITES) {
@@ -72,9 +72,9 @@ describe('mentions on comments', () => {
   it('stores who the text tags, resolving short handles only when unambiguous', async () => {
     const doc = (await run('dana@team.com', 'create', {
       site: 'tagsite',
-      text: '@bob and @alice@other.com, ask @claude. Not @alice, not mail x@bob.com, not @nobody.',
+      text: '@bob and @alice@other.com, ask @claude or @agent. Not @alice, not mail x@bob.com, not @nobody.',
     })) as Doc;
-    expect(doc.mentions).toEqual(['bob@team.com', 'alice@other.com', 'claude']);
+    expect(doc.mentions).toEqual(['bob@team.com', 'alice@other.com', 'claude', 'agent']);
   });
 
   it('posts a reply as Claude, labelled with the person whose session sent it', async () => {
@@ -95,8 +95,15 @@ describe('mentions on comments', () => {
       onBehalfOf: 'bob@team.com',
       onBehalfOfName: 'bob',
     });
+    const codex = (await run('bob@team.com', 'reply', {
+      site: 'tagsite',
+      id: top.id,
+      text: 'also done',
+      as: 'codex',
+    })) as Doc;
+    expect(codex).toMatchObject({ agent: 'codex', createdBy: 'Codex', createdByEmail: 'codex' });
     await expect(
-      run('bob@team.com', 'reply', { site: 'tagsite', id: top.id, text: 'x', as: 'gpt' }),
+      run('bob@team.com', 'reply', { site: 'tagsite', id: top.id, text: 'x', as: 'agent' }),
     ).rejects.toThrow('unknown as');
   });
 });
@@ -120,9 +127,9 @@ describe('mentions inbox', () => {
   });
 });
 
-describe('claude listen loop', () => {
-  const listen = (site: string, wait = '0') =>
-    run('bob@team.com', 'claude', { site, wait }) as Promise<string>;
+describe('agent listen loop', () => {
+  const listen = (site: string, wait = '0', agent = 'claude') =>
+    run('bob@team.com', 'listen', { site, agent, wait }) as Promise<string>;
 
   it('returns only threads where a person spoke last after an @claude tag', async () => {
     const site = 'claudesite';
@@ -144,6 +151,29 @@ describe('claude listen loop', () => {
 
     await run('dana@team.com', 'resolve', { site, id: t.id });
     expect(await listen(site)).toBe('');
+  });
+
+  it('lists a thread only for the agents it tagged', async () => {
+    const site = 'claudesite';
+    const t = (await run('dana@team.com', 'create', { site, text: '@codex look' })) as Doc;
+    expect(await listen(site, '0', 'codex')).toContain(`[${t.id}]`);
+    expect(await listen(site, '0', 'codex')).toContain('Reply as Codex:');
+    expect(await listen(site, '0', 'claude')).not.toContain(`[${t.id}]`);
+    await expect(listen(site, '0', 'agent')).rejects.toThrow('unknown agent');
+    await run('dana@team.com', 'resolve', { site, id: t.id });
+  });
+
+  it('gives an @agent thread to the first session that asks, and only to it', async () => {
+    const site = 'anysite';
+    const t = (await run('dana@team.com', 'create', { site, text: '@agent anyone?' })) as Doc;
+    expect(await listen(site, '0', 'gemini')).toContain(`[${t.id}]`);
+    expect(await listen(site, '0', 'codex')).toBe('');
+    // The claim holds across polls for its own session.
+    expect(await listen(site, '0', 'gemini')).toContain(`[${t.id}]`);
+    await run('bob@team.com', 'reply', { site, id: t.id, text: 'on it', as: 'gemini' });
+    await run('dana@team.com', 'reply', { site, id: t.id, text: 'thanks, one more thing' });
+    expect(await listen(site, '0', 'codex')).toBe('');
+    expect(await listen(site, '0', 'gemini')).toContain('one more thing');
   });
 
   it('keeps a heartbeat so the widget can tell Claude is listening', async () => {
