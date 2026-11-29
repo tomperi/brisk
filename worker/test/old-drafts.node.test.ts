@@ -36,7 +36,10 @@ const left = (site: string) =>
   JSON.parse(store.get(`brisk:comments:${site}:drafts`) ?? '[]').map((d: { id: string }) => d.id);
 const notice = () =>
   oldDrafts(
-    () => ['inner', 'outer'],
+    () => [
+      { site: 'inner', page: '/pricing.html' },
+      { site: 'outer', page: '/' },
+    ],
     async (site, args) => {
       if (down.has(args.text!)) throw new Error('503');
       posted.push({ site, args });
@@ -53,6 +56,18 @@ describe('oldDrafts', () => {
     const n = notice();
     expect(n.count()).toBe(3);
     expect(text(n.html())).toContain('3 unsent comments from an older version');
+  });
+
+  it('lists each one read-only, with its page when it is not on screen', () => {
+    saved('inner', draft('a'), draft('b', { page: '/faq.html', text: 'ask <b>@agent</b>' }));
+    saved('outer', draft('c', { page: '/' }));
+    const lines = [
+      ...notice()
+        .html()
+        .matchAll(/<li>(.*?)<\/li>/g),
+    ].map((m) => text(m[1]!).trim());
+    expect(lines).toEqual(['fix a', 'ask &lt;b&gt;@agent&lt;/b&gt;  /faq.html', 'fix c']);
+    expect(notice().html()).not.toMatch(/<li>[^]*data-act/);
   });
 
   it('Publish all posts each as publish did and keeps only the ones that failed', async () => {
