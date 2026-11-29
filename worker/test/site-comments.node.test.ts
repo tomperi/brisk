@@ -313,4 +313,22 @@ describe('siteComments live socket', () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(sockets).toHaveLength(1);
   });
+  it('does not dial while the tab is hidden, and dials when it becomes visible', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    await watched();
+    sockets[0]!.accept();
+    page.visibilityState = 'hidden';
+    page.dispatchEvent(new Event('visibilitychange'));
+    sockets[0]!.drop();
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(sockets).toHaveLength(1);
+    page.visibilityState = 'visible';
+    page.dispatchEvent(new Event('visibilitychange'));
+    expect(sockets).toHaveLength(2);
+    for (let i = 1; i <= 4; i++) {
+      sockets[i]!.drop();
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(sockets).toHaveLength(i + 2);
+    }
+  });
 });

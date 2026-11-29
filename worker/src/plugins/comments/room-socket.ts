@@ -15,7 +15,7 @@ type State =
   | { kind: 'connecting'; ws: WebSocket }
   | { kind: 'open'; ws: WebSocket; since: number }
   | { kind: 'waiting'; timer: ReturnType<typeof setTimeout> }
-  | { kind: 'stopped' };
+  | { kind: 'stopped'; resume: Backoff };
 
 /** The wait before the next dial, and how many dials in a row never opened; null
  *  once one has opened since `want(true)`, as from then on a close is an outage. */
@@ -40,7 +40,11 @@ export function roomSocket(
   const onVisible = () => {
     if (document.visibilityState !== 'visible' || state.kind !== 'stopped') return;
     document.removeEventListener('visibilitychange', onVisible);
-    dial(FRESH);
+    dial(state.resume);
+  };
+  const stop = (resume: Backoff) => {
+    state = { kind: 'stopped', resume };
+    document.addEventListener('visibilitychange', onVisible);
   };
 
   const dial = (b: Backoff) => {
@@ -62,16 +66,16 @@ export function roomSocket(
       if (state.kind === 'open' || b.refused === null) return wait({ ...b, refused: null });
       // Never open since `want(true)`: the server refuses this socket (signed out, say).
       if (b.refused + 1 < MAX_REFUSED) return wait({ ...b, refused: b.refused + 1 });
-      state = { kind: 'stopped' };
-      document.addEventListener('visibilitychange', onVisible);
+      stop(FRESH);
     };
   };
 
   const wait = (b: Backoff) => {
-    const timer = setTimeout(
-      () => dial({ ...b, delay: Math.min(b.delay * 2, MAX_DELAY) }),
-      b.delay,
-    );
+    const timer = setTimeout(() => {
+      if (document.visibilityState === 'visible')
+        dial({ ...b, delay: Math.min(b.delay * 2, MAX_DELAY) });
+      else stop({ ...b, delay: FIRST_DELAY });
+    }, b.delay);
     state = { kind: 'waiting', timer };
   };
 
