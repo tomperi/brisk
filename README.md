@@ -439,7 +439,8 @@ brisk plugin comments reply  my-site <id> "fixed — sentence-cased the heading"
 brisk plugin comments resolve my-site <id>
 brisk plugin comments react   my-site <id> ✅   # 👍 ❤️ 😂 🎉 👀 ✅ ❓ 🔥
 brisk plugin comments mentions              # comments on any site that @mention you
-brisk plugin comments listen  my-site codex 25  # for an agent session loop: threads waiting for @codex
+brisk plugin comments listen  my-site codex 25  # an agent loop: threads waiting for @codex (or @agent)
+brisk plugin comments reply   my-site <id> "done" codex  # answer as that agent
 ```
 
 **Tags.** Type `@` in a comment to tag a teammate — the picker lists everyone
