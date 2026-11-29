@@ -63,7 +63,7 @@ const claudeReply = (id: string, minute: number, parentId = 'a') =>
     onBehalfOfName: 'Bo Chen',
     text: 'Fixed it.',
   });
-const threadOf = (docs: StoredDoc[]) => buildThreads({ drafts: [], docs, seen: {}, me: ME })[0]!;
+const threadOf = (docs: StoredDoc[]) => buildThreads({ docs, seen: {}, me: ME })[0]!;
 const opts: ThreadOpts = {
   open: true,
   armed: false,
@@ -71,7 +71,6 @@ const opts: ThreadOpts = {
   lost: false,
   me: ME,
   surface: 'panel',
-  elsewhere: '',
   listening: new Set(),
 };
 const NOT_LISTENING = 'Waiting for Claude — no Claude session is listening on this site.';
@@ -425,7 +424,6 @@ describe('panel Mentions tab', () => {
   const ctx = {
     site: 'guestbook',
     picking: false,
-    drafts: 0,
     thread: () => ({ ...opts, open: false }),
   };
   const view = panelView(threads, state, () => true);

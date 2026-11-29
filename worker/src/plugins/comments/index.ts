@@ -375,7 +375,7 @@ async function list(ctx: PluginActionCtx, args: Record<string, string>): Promise
 
 async function siteThreads(store: DocStore, site: string): Promise<Thread[]> {
   const docs = await store.list(site, COMMENTS, { limit: 500, sort: '-created' });
-  return buildThreads({ site, drafts: [], docs, seen: {}, me: '' });
+  return buildThreads({ site, docs, seen: {}, me: '' });
 }
 
 async function show(ctx: PluginActionCtx, args: Record<string, string>): Promise<string> {
@@ -542,9 +542,7 @@ async function waitingThreads(
     waiting.add(d.id);
   }
   if (!waiting.size) return [];
-  return buildThreads({ site, drafts: [], docs, seen: {}, me: '' }).filter((t) =>
-    waiting.has(t.id),
-  );
+  return buildThreads({ site, docs, seen: {}, me: '' }).filter((t) => waiting.has(t.id));
 }
 
 /**
@@ -581,7 +579,7 @@ const idArg = { name: 'id', required: true, help: 'comment id' } as const;
 export const comments: Plugin = {
   id: 'comments',
   name: 'Comments',
-  description: 'Leave feedback on any element; drafts stay local until you publish.',
+  description: 'Leave feedback on any element; it posts when you submit it.',
   requirement: 'default',
   widget: true,
   actions: {

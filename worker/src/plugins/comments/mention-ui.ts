@@ -112,7 +112,7 @@ export interface AgentStatus {
 /** The status line under an open thread agents follow, or null for none.
  *  Agents never answer a resolved thread, so it gets no line. */
 export function agentStatus(t: Thread, listening: ReadonlySet<string>): AgentStatus | null {
-  if (t.kind === 'draft' || t.status !== 'open') return null;
+  if (t.status !== 'open') return null;
   const f = followers(t, t.replies, t.claim);
   if (!f.length) return null;
   const named = f.filter(isAgentId);

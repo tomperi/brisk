@@ -224,9 +224,6 @@ Teammates also react with emoji. `export` prints them as `- reactions: ❓ ×2
 entry is an emoji left on the quoted words themselves, with no text. Treat a
 ❓ or 👀 as a question to look at, and a ✅ or 👍 as agreement.
 
-Only published comments reach the server; a teammate's unpublished drafts stay
-in their browser, so an empty export means nothing was published yet.
-
 ### Tags: @teammate and @agents
 
 `@handle` in a comment or reply tags a teammate: the short email name when it

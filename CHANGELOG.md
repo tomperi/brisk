@@ -8,6 +8,13 @@ releases are published to
 
 ## [Unreleased]
 
+### Changed
+
+- **Comments** — a comment posts when you submit it. There is no local draft
+  and no Publish step, so an agent you tag sees the comment at once. Drafts
+  saved by an older version show as one notice in the panel, to publish or
+  discard.
+
 ### Fixed
 
 - **Comments** — comments update live on every site, not only on sites that
