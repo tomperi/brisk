@@ -29,6 +29,7 @@ import {
   type PickOption,
 } from './mention-ui';
 import { followedByAgent, type Person } from './mentions';
+import { oldDrafts } from './old-drafts';
 import {
   escapeHtml,
   menuHead,
@@ -123,6 +124,10 @@ import {
   };
   let threads: Thread[] = [];
   const threadById = (id: string | undefined) => threads.find((t) => t.id === id);
+  const unsent = oldDrafts(
+    () => shown.sites,
+    (site, args) => on({ site }).act('create', args),
+  );
 
   /** The server's first page of people for each @ query, so retyping is instant.
    *  The picker never holds the whole org. */
@@ -1148,6 +1153,18 @@ import {
     }
   }
 
+  async function publishOldDrafts() {
+    const done = unsent.publish();
+    render();
+    const { posted, failed } = await done;
+    render();
+    toast(
+      failed
+        ? `${plural(failed, 'comment')} not posted. They are kept.`
+        : `Posted ${plural(posted, 'comment')}`,
+    );
+  }
+
   // ---- markdown export ------------------------------------------------------
   /** The whole log, with replies and reactions: one section per site in view,
    *  each the twin of `brisk plugin comments export`. */
@@ -1563,6 +1580,7 @@ import {
       panelHtml(view, panel, {
         site: SITE,
         picking,
+        oldDrafts: unsent.html(),
         thread: (t) => threadOpts(t, 'panel'),
         mentions: mentionItems && {
           on: mentionsView,
@@ -1714,19 +1732,22 @@ import {
   // reopen. Shift+C fully hides everything (bubble included) for clean shots.
   function updateBadges() {
     const unread = threads.filter((t) => t.unread && rankOf(t) >= 0).length;
+    const old = unsent.count();
+    const n = unread + old;
     const tagged = mentionItems ? unreadMentionCount(mentionItems) : 0;
-    badge.hidden = unread === 0;
-    badge.textContent = String(unread);
+    badge.hidden = n === 0;
+    badge.textContent = String(n);
     mbtn.hidden = !mentionItems;
     mbadge.hidden = tagged === 0;
     mbadge.textContent = String(tagged);
     mbtn.setAttribute('data-tip', tagged ? plural(tagged, 'unread mention') : 'Mentions');
-    nub.classList.toggle('has', unread > 0);
+    nub.classList.toggle('has', n > 0);
     nub.innerHTML =
-      (unread > 0 ? String(unread) : icon('comment')) +
+      (n > 0 ? String(n) : icon('comment')) +
       (tagged ? `<span class="badge">@${tagged}</span>` : '');
     const tip = [
       unread ? plural(unread, 'unread comment') : '',
+      old ? plural(old, 'unsent comment') : '',
       tagged ? plural(tagged, 'unread mention') : '',
     ].filter(Boolean);
     nub.setAttribute('data-tip', tip.join(' · ') || 'Comments');
@@ -1881,6 +1902,11 @@ import {
     },
     reply: (el) => void sendReply(idOf(el)),
     'copy-all': () => void clip(`comments-${SITE}.md`, commentsMarkdown()),
+    'old-drafts-publish': () => void publishOldDrafts(),
+    'old-drafts-discard': () => {
+      if (unsent.discard()) toast('Discarded');
+      render();
+    },
     'toggle-pins': togglePins,
     'sel-comment': () => {
       if (bar.kind !== 'selection') return;
@@ -1929,6 +1955,7 @@ import {
     const run = commands[act];
     if (!run) return;
     if (el.closest('.menu') || (act !== 'status-menu' && act !== 'more-menu')) closeMenu();
+    if (act !== 'old-drafts-discard' && unsent.disarm()) render();
     run(el);
   });
   // Pressing Comment or the quick bar must not collapse a selection made first.

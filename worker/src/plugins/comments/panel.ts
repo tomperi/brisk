@@ -430,6 +430,7 @@ export function panelHtml(
   ctx: {
     site: string;
     picking: boolean;
+    oldDrafts?: string;
     thread: (t: Thread) => ThreadOpts;
     mentions?: MentionsTab | null;
   },
@@ -467,7 +468,7 @@ ${
   m?.on
     ? `<div class="list">${mentionsHtml(m.items, ctx.site)}</div>`
     : `<div class="flt">${chip('unread')}${chip('open')}<button class="stat${statOn ? ' on' : ''}" data-act="status-menu" aria-haspopup="menu">${FILTER_LABEL[archived]} ${view.filterCounts[archived]}${icon('chev')}</button></div>
-<div class="list">${list}${hidden}</div>
+<div class="list">${ctx.oldDrafts ?? ''}${list}${hidden}</div>
 ${footerHtml()}`
 }`;
 }

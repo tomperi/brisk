@@ -301,6 +301,8 @@ textarea::placeholder { color: var(--fg-muted); }
 }
 .hidden-unread:hover { background: var(--bg-subtle); color: var(--fg); }
 .hidden-unread .i { margin-left: auto; }
+.old-drafts { display: flex; align-items: center; gap: 6px; padding: 10px 20px; border-bottom: 1px solid var(--line); background: var(--bg-subtle); font-size: 12px; color: var(--fg-2); }
+.old-drafts span { margin-right: auto; }
 .ft {
   display: flex; align-items: center; gap: 6px; padding: 10px 20px 10px 10px; flex: none;
   border-top: 1px solid var(--line); background: var(--bg);
