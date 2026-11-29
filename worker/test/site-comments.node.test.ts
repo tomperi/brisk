@@ -7,11 +7,46 @@ type Call = { url: string; method: string; headers: Record<string, string>; body
 let calls: Call[];
 let store: Map<string, string>;
 let holdActions: Promise<void> | null;
+let sockets: FakeSocket[];
+let page: EventTarget & { visibilityState: string };
+
+/** The browser WebSocket as the room's server would drive it. */
+class FakeSocket {
+  onopen: (() => void) | null = null;
+  onmessage: ((e: { data: string }) => void) | null = null;
+  onclose: (() => void) | null = null;
+  sent: unknown[] = [];
+  closed = false;
+  constructor(readonly url: string) {
+    sockets.push(this);
+  }
+  send(data: string) {
+    this.sent.push(JSON.parse(data));
+  }
+  close() {
+    this.closed = true;
+  }
+  accept() {
+    this.onopen?.();
+  }
+  drop() {
+    this.closed = true;
+    this.onclose?.();
+  }
+  push(msg: unknown) {
+    this.onmessage?.({ data: JSON.stringify(msg) });
+  }
+}
 
 beforeEach(() => {
   calls = [];
   store = new Map();
   holdActions = null;
+  sockets = [];
+  page = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+  vi.stubGlobal('WebSocket', FakeSocket);
+  vi.stubGlobal('location', { protocol: 'http:', host: 'brisk.test' });
+  vi.stubGlobal('document', page);
   vi.stubGlobal('localStorage', {
     getItem: (k: string) => store.get(k) ?? null,
     setItem: (k: string, v: string) => void store.set(k, String(v)),
@@ -27,7 +62,10 @@ beforeEach(() => {
     return Response.json({ docs: [] });
   });
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 const open = (site: string) =>
   siteComments(site, {
@@ -88,5 +126,90 @@ describe('siteComments', () => {
     expect(creates[0]!.body).toMatchObject({ args: { text: 'draft d1', site: 'inner' } });
     expect(s.drafts()).toEqual([]);
     expect(await s.publish('d1')).toBeNull();
+  });
+});
+
+describe('siteComments live socket', () => {
+  const SUBS = ['_plugin:comments', '_plugin:comments:seen', '_plugin:comments:agent'].map(
+    (collection) => ({ t: 'db:sub', collection }),
+  );
+  const listReads = () => calls.filter((c) => c.url.startsWith('/api/db/_plugin:comments?'));
+  const watched = async (site = 'inner') => {
+    const s = open(site);
+    await s.loaded;
+    s.watch(true);
+    return s;
+  };
+  const failThreeDials = async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const s = await watched();
+    sockets[0]!.drop();
+    await vi.advanceTimersByTimeAsync(500);
+    sockets[1]!.drop();
+    await vi.advanceTimersByTimeAsync(1000);
+    sockets[2]!.drop();
+    await vi.advanceTimersByTimeAsync(60_000);
+    return s;
+  };
+
+  it('shows a comment pushed on the socket without fetching', async () => {
+    const s = await watched();
+    expect(sockets.map((w) => w.url)).toEqual(['ws://brisk.test/api/ws?site=inner']);
+    sockets[0]!.accept();
+    await settle();
+    expect(s.live()).toBe(true);
+    const before = calls.length;
+    sockets[0]!.push({
+      t: 'db',
+      collection: '_plugin:comments',
+      event: 'create',
+      doc: { id: 'c9', text: 'done, see the new heading', createdAt: '2026-11-29T00:00:00.000Z' },
+    });
+    expect(s.threads().map((x) => x.text)).toContain('done, see the new heading');
+    expect(calls).toHaveLength(before);
+  });
+
+  it('subscribes again and re-reads the list each time the socket opens', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const s = await watched();
+    sockets[0]!.accept();
+    expect(sockets[0]!.sent).toEqual(SUBS);
+    sockets[0]!.drop();
+    expect(s.live()).toBe(false);
+    calls = [];
+    await vi.advanceTimersByTimeAsync(500);
+    expect(sockets).toHaveLength(2);
+    sockets[1]!.accept();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sockets[1]!.sent).toEqual(SUBS);
+    expect(listReads()).toHaveLength(1);
+    expect(s.live()).toBe(true);
+  });
+
+  it('stops dialing after three dials that close before they open', async () => {
+    const s = await failThreeDials();
+    expect(sockets).toHaveLength(3);
+    expect(s.live()).toBe(false);
+  });
+
+  it('dials again when the tab becomes visible after it stopped', async () => {
+    await failThreeDials();
+    page.visibilityState = 'hidden';
+    page.dispatchEvent(new Event('visibilitychange'));
+    expect(sockets).toHaveLength(3);
+    page.visibilityState = 'visible';
+    page.dispatchEvent(new Event('visibilitychange'));
+    expect(sockets).toHaveLength(4);
+  });
+
+  it('closes the socket and stops redialing when the site leaves the screen', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const s = await watched();
+    sockets[0]!.accept();
+    s.watch(false);
+    expect(sockets[0]!.closed).toBe(true);
+    expect(s.live()).toBe(false);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(sockets).toHaveLength(1);
   });
 });
