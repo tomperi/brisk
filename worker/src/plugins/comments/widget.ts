@@ -1955,8 +1955,10 @@ import {
     const run = commands[act];
     if (!run) return;
     if (el.closest('.menu') || (act !== 'status-menu' && act !== 'more-menu')) closeMenu();
-    if (act !== 'old-drafts-discard' && unsent.disarm()) render();
+    const disarmed = act !== 'old-drafts-discard' && unsent.disarm();
     run(el);
+    // After the command, which may anchor to `el`, and only if it did not render: that drops its focus.
+    if (disarmed && panelEl.querySelector('.old-drafts .danger')) render();
   });
   // Pressing Comment or the quick bar must not collapse a selection made first.
   root.addEventListener('mousedown', (e) => {
