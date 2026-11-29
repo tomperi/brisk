@@ -7,8 +7,8 @@ type Call = { url: string; method: string; headers: Record<string, string>; body
 let calls: Call[];
 let store: Map<string, string>;
 let holdActions: Promise<void> | null;
-/** A read of `path` that answers `docs` once `until` settles. */
-let holdRead: { path: string; until: Promise<void>; docs: unknown[] } | null;
+/** Reads of `path` that answer `docs` once `until` settles, each taken by one read in order. */
+let holds: { path: string; until: Promise<void>; docs: unknown[] }[];
 let sockets: FakeSocket[];
 let page: EventTarget & { visibilityState: string };
 
@@ -44,7 +44,7 @@ beforeEach(() => {
   calls = [];
   store = new Map();
   holdActions = null;
-  holdRead = null;
+  holds = [];
   sockets = [];
   page = Object.assign(new EventTarget(), { visibilityState: 'visible' });
   vi.stubGlobal('WebSocket', FakeSocket);
@@ -62,8 +62,9 @@ beforeEach(() => {
       if (holdActions) await holdActions;
       return Response.json({ result: { id: 'c1', createdAt: '2026-11-11T00:00:00.000Z' } });
     }
-    if (holdRead && url.startsWith(holdRead.path)) {
-      const { until, docs } = holdRead;
+    const held = holds.findIndex((h) => url.startsWith(h.path));
+    if (held >= 0) {
+      const { until, docs } = holds.splice(held, 1)[0]!;
       await until;
       return Response.json({ docs });
     }
@@ -92,6 +93,12 @@ const draft = (id: string): Draft => ({
   createdAt: '2026-11-11T00:00:00.000Z',
 });
 const posts = () => calls.filter((c) => c.method === 'POST');
+/** Holds the next read of `path` until the returned release runs. */
+const hold = (path: string, docs: unknown[]) => {
+  let release!: () => void;
+  holds.push({ path, until: new Promise((r) => (release = r)), docs });
+  return () => release();
+};
 
 describe('siteComments', () => {
   it('reads the comments and the read state of its own site', async () => {
@@ -141,7 +148,19 @@ describe('siteComments live socket', () => {
   const SUBS = ['_plugin:comments', '_plugin:comments:seen', '_plugin:comments:agent'].map(
     (collection) => ({ t: 'db:sub', collection }),
   );
-  const listReads = () => calls.filter((c) => c.url.startsWith('/api/db/_plugin:comments?'));
+  const LIST = '/api/db/_plugin:comments?';
+  const OLDER = {
+    id: 'c1',
+    text: 'make the heading bigger',
+    createdAt: '2026-11-28T00:00:00.000Z',
+  };
+  const REPLY = {
+    t: 'db',
+    collection: '_plugin:comments',
+    event: 'create',
+    doc: { id: 'c9', text: 'done, see the new heading', createdAt: '2026-11-29T00:00:00.000Z' },
+  };
+  const listReads = () => calls.filter((c) => c.url.startsWith(LIST));
   const watched = async (site = 'inner') => {
     const s = open(site);
     await s.loaded;
@@ -238,24 +257,9 @@ describe('siteComments live socket', () => {
 
   it('keeps a comment pushed while a list read is in flight once that read lands', async () => {
     const s = await watched();
-    let release!: () => void;
-    const older = {
-      id: 'c1',
-      text: 'make the heading bigger',
-      createdAt: '2026-11-28T00:00:00.000Z',
-    };
-    holdRead = {
-      path: '/api/db/_plugin:comments?',
-      until: new Promise((r) => (release = r)),
-      docs: [older],
-    };
+    const release = hold(LIST, [OLDER]);
     sockets[0]!.accept();
-    sockets[0]!.push({
-      t: 'db',
-      collection: '_plugin:comments',
-      event: 'create',
-      doc: { id: 'c9', text: 'done, see the new heading', createdAt: '2026-11-29T00:00:00.000Z' },
-    });
+    sockets[0]!.push(REPLY);
     release();
     await settle();
     expect(s.threads().map((x) => x.text)).toEqual(
@@ -265,12 +269,7 @@ describe('siteComments live socket', () => {
 
   it('keeps a heartbeat pushed while a heartbeat read is in flight once that read lands', async () => {
     const s = await watched();
-    let release!: () => void;
-    holdRead = {
-      path: '/api/db/_plugin:comments:agent?',
-      until: new Promise((r) => (release = r)),
-      docs: [],
-    };
+    const release = hold('/api/db/_plugin:comments:agent?', []);
     sockets[0]!.accept();
     const beat = { id: 'claude', createdAt: '2026-11-29T00:00:00.000Z' };
     sockets[0]!.push({ t: 'db', collection: '_plugin:comments:agent', event: 'update', doc: beat });
@@ -313,6 +312,70 @@ describe('siteComments live socket', () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(sockets).toHaveLength(1);
   });
+
+  it.each([
+    ['first', 'before either lands'],
+    ['first', 'between the two'],
+    ['second', 'before either lands'],
+    ['second', 'between the two'],
+  ])(
+    'keeps a comment pushed during two overlapping list reads, the %s landing first, pushed %s',
+    async (firstLands, when) => {
+      const s = await watched();
+      sockets[0]!.accept();
+      await settle();
+      const releases = [hold(LIST, [OLDER]), hold(LIST, [OLDER])];
+      void s.refresh();
+      void s.refresh();
+      if (firstLands === 'second') releases.reverse();
+      if (when === 'before either lands') sockets[0]!.push(REPLY);
+      releases[0]!();
+      await settle();
+      if (when === 'between the two') sockets[0]!.push(REPLY);
+      releases[1]!();
+      await settle();
+      expect(holds).toHaveLength(0);
+      expect(s.threads().map((x) => x.text)).toEqual(
+        expect.arrayContaining(['make the heading bigger', 'done, see the new heading']),
+      );
+    },
+  );
+
+  it('re-reads the list after an action only while the socket is not open', async () => {
+    const s = await watched();
+    calls = [];
+    await s.act('reply', { id: 'c1', text: 'hi' });
+    await settle();
+    expect(listReads()).toHaveLength(1);
+    sockets[0]!.accept();
+    await settle();
+    calls = [];
+    await s.act('reply', { id: 'c1', text: 'hi again' });
+    await settle();
+    expect(listReads()).toHaveLength(0);
+  });
+
+  it('neither re-reads nor dials again when a watched site is watched again', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const s = await watched();
+    sockets[0]!.accept();
+    await vi.advanceTimersByTimeAsync(0);
+    calls = [];
+    s.watch(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sockets).toHaveLength(1);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('neither re-reads nor dials again when a stopped site is watched again', async () => {
+    const s = await failThreeDials();
+    calls = [];
+    s.watch(true);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(sockets).toHaveLength(3);
+    expect(calls).toHaveLength(0);
+  });
+
   it('does not dial while the tab is hidden, and dials when it becomes visible', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     await watched();
