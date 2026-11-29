@@ -192,6 +192,42 @@ describe('siteComments live socket', () => {
     expect(s.live()).toBe(false);
   });
 
+  it('keeps dialing through an outage once the socket has opened', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    await watched();
+    sockets[0]!.accept();
+    sockets[0]!.drop();
+    for (let i = 1; i <= 5; i++) {
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(sockets).toHaveLength(i + 1);
+      sockets[i]!.drop();
+    }
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(sockets).toHaveLength(7);
+  });
+
+  it('waits longer before each dial while sockets close as soon as they open', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    await watched();
+    /** Ms from the last socket's close until the next dial. */
+    const nextDial = async (openFor: number) => {
+      const n = sockets.length;
+      sockets[n - 1]!.accept();
+      await vi.advanceTimersByTimeAsync(openFor);
+      sockets[n - 1]!.drop();
+      let ms = 0;
+      while (sockets.length === n && ms < 60_000) {
+        await vi.advanceTimersByTimeAsync(100);
+        ms += 100;
+      }
+      return ms;
+    };
+    expect([await nextDial(0), await nextDial(0), await nextDial(0), await nextDial(0)]).toEqual([
+      500, 1000, 2000, 4000,
+    ]);
+    expect(await nextDial(10_000)).toBe(500);
+  });
+
   it('dials again when the tab becomes visible after it stopped', async () => {
     await failThreeDials();
     page.visibilityState = 'hidden';
