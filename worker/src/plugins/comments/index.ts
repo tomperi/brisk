@@ -601,7 +601,7 @@ export const comments: Plugin = {
       handler: react,
     },
     reply: {
-      summary: 'reply to a comment',
+      summary: 'reply to a comment; add an agent id (claude, codex, …) to post as that agent',
       args: [
         siteArg,
         idArg,
