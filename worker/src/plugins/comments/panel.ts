@@ -1,7 +1,8 @@
 import type { Point, Quote } from './anchor';
 import { icon, type IconName } from './icons';
 import { agentStatus, type MentionItem, type PickOption } from './mention-ui';
-import { agentOf, ANY_AGENT, mentionRuns, type Person } from './mentions';
+import { agentLogo } from './logos';
+import { agentOf, ANY_AGENT, mentionRuns, type AgentId } from './mentions';
 import {
   isNewReply,
   newReplyCount,
@@ -65,18 +66,29 @@ function hueOf(key: string): number {
   return HUES[h % HUES.length]!;
 }
 
-const avatar = (name: string, key: string, draft = false) =>
-  `<span class="av${draft ? ' draft' : ''}" style="--h:${hueOf(key || name)}" aria-hidden="true">${escapeHtml(initials(name))}</span>`;
-const agentAvatar = () => `<span class="av agent" aria-hidden="true">${icon('agent')}</span>`;
+/** Initials on a hashed hue, with the sign-in picture over them when there is
+ *  one; a picture that fails to load is removed, and the initials show. */
+const avatar = (name: string, key: string, draft = false, picture = '') =>
+  `<span class="av${draft ? ' draft' : ''}" style="--h:${hueOf(key || name)}" aria-hidden="true">${escapeHtml(initials(name))}${
+    /^https:\/\//.test(picture)
+      ? `<img src="${escapeHtml(picture)}" alt="" loading="lazy" referrerpolicy="no-referrer">`
+      : ''
+  }</span>`;
+/** An agent's own logo, or the generic agent mark for `@agent`. */
+const agentAvatar = (id: string) =>
+  `<span class="av agent" aria-hidden="true">${agentOf(id) ? agentLogo(id as AgentId) : icon('agent')}</span>`;
 
 interface Author {
   author: string;
   email: string;
   agent: string;
   onBehalfOfName: string;
+  picture?: string;
 }
 const authorAvatar = (a: Author, draft = false) =>
-  agentOf(a.agent) ? agentAvatar() : avatar(a.author || a.email, a.email, draft);
+  agentOf(a.agent)
+    ? agentAvatar(a.agent)
+    : avatar(a.author || a.email, a.email, draft, a.picture ?? '');
 
 function authorName(a: Author): string {
   const name = a.author || a.email;
@@ -88,15 +100,10 @@ function authorName(a: Author): string {
 }
 
 /** Comment text with each stored mention as a chip; the viewer's own is louder. */
-export function textHtml(
-  text: string,
-  mentions: readonly string[],
-  people: readonly Person[],
-  me: string,
-): string {
+export function textHtml(text: string, mentions: readonly string[], me: string): string {
   if (!mentions.length) return escapeHtml(text);
   const self = me.trim().toLowerCase();
-  return mentionRuns(text, mentions, people)
+  return mentionRuns(text, mentions)
     .map((r) => {
       if (!r.mention) return escapeHtml(r.text);
       const cls = r.mention === self ? 'mn me' : 'mn';
@@ -238,13 +245,12 @@ export interface ThreadOpts {
   elsewhere: string;
   /** The thread's site when it is not the top page's, else ''. Numbers are per site. */
   site: string;
-  people?: readonly Person[];
   /** The agents whose sessions listen on the thread's site (`isListening`). */
   listening?: ReadonlySet<string>;
 }
 
 const bodyText = (e: { text: string; mentions: string[] }, o: ThreadOpts) =>
-  textHtml(e.text, e.mentions, o.people ?? [], o.me);
+  textHtml(e.text, e.mentions, o.me);
 
 function quickTools(t: Thread): string {
   if (t.kind === 'draft') return `<div class="tools">${ib('publish', 'Publish', 'publish')}</div>`;
@@ -418,12 +424,12 @@ export const pickerHtml = (options: readonly PickOption[], index: number) =>
       const [av, name, sub] =
         o.kind === 'agent'
           ? [
-              agentAvatar(),
+              agentAvatar(o.id),
               agent ? agent.name : 'Any agent',
               agent ? agentPickNote(agent.tool) : ANY_AGENT_PICK_NOTE,
             ]
           : [
-              avatar(o.person.name || o.person.email, o.person.email),
+              avatar(o.person.name || o.person.email, o.person.email, false, o.person.picture),
               o.person.name || o.person.email,
               o.person.email,
             ];
@@ -441,7 +447,7 @@ export function mentionsHtml(items: readonly MentionItem[] | null, site: string)
     .map((m) => {
       const where = m.site === site ? m.page || '/' : `${m.site}${m.page || '/'}`;
       const label = `${m.unread ? 'Unread. ' : ''}${m.author} on ${where}: ${ellipsis(m.text, 80)}`;
-      return `<article class="th mr${m.unread ? '' : ' read'}" data-act="open-mention" data-v="${escapeHtml(m.threadId)}" data-site="${escapeHtml(m.site)}" tabindex="0" role="button" aria-label="${escapeHtml(label)}"><div class="row">${avatar(m.author || m.email, m.email)}<span class="nm" title="${escapeHtml(m.email)}">${escapeHtml(m.author || m.email)}</span>${m.site === site ? '' : `<span class="site" title="${escapeHtml(m.site)}">${escapeHtml(m.site)}</span>`}${timeHtml(m.createdAt)}${m.unread ? '<span class="dot push" role="img" aria-label="Unread"></span>' : ''}</div><div class="bd"><p class="tx">${escapeHtml(m.text)}</p><p class="meta">${icon('page')}<span>${escapeHtml(m.page || '/')}</span></p></div></article>`;
+      return `<article class="th mr${m.unread ? '' : ' read'}" data-act="open-mention" data-v="${escapeHtml(m.threadId)}" data-site="${escapeHtml(m.site)}" tabindex="0" role="button" aria-label="${escapeHtml(label)}"><div class="row">${agentOf(m.email) ? agentAvatar(m.email) : avatar(m.author || m.email, m.email, false, m.picture)}<span class="nm" title="${escapeHtml(m.email)}">${escapeHtml(m.author || m.email)}</span>${m.site === site ? '' : `<span class="site" title="${escapeHtml(m.site)}">${escapeHtml(m.site)}</span>`}${timeHtml(m.createdAt)}${m.unread ? '<span class="dot push" role="img" aria-label="Unread"></span>' : ''}</div><div class="bd"><p class="tx">${escapeHtml(m.text)}</p><p class="meta">${icon('page')}<span>${escapeHtml(m.page || '/')}</span></p></div></article>`;
     })
     .join('');
 }

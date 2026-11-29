@@ -188,8 +188,10 @@ const stop = posts.subscribe({
 // { email: 'sam@yourco.com', name: 'Sam', picture: '…' }
 // rejects with a 401 for signed-out visitors on a public instance
 
-const team = await brisk.users();
-// [{ email, name, picture?, lastSeen }, …] — everyone who has signed in</code></pre>
+const { users, next } = await brisk.users({ q: 'sam' });
+// one page of the people who have signed in, best match first (exact, prefix, then fuzzy):
+// users: [{ email, name, picture?, lastSeen, handle }, …]
+// next: pass it back as { cursor: next } for the following page; null on the last one</code></pre>
 
       <h2 id="ai"><a href="#ai">AI</a></h2>
       <p>

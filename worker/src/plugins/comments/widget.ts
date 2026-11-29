@@ -22,6 +22,7 @@ import {
   mentionHref,
   mentionQuery,
   parseMentionItems,
+  personHandle,
   pickOptions,
   staleIn,
   takeDeepLink,
@@ -29,7 +30,7 @@ import {
   type MentionItem,
   type PickOption,
 } from './mention-ui';
-import { followedByAgent, handleFor, type Person } from './mentions';
+import { followedByAgent, type Person } from './mentions';
 import {
   escapeHtml,
   menuHead,
@@ -127,19 +128,25 @@ import {
   const allDrafts = () => shown.sites.flatMap((site) => on({ site }).drafts());
   const draftById = (id: string | undefined) => allDrafts().find((d) => d.id === id);
 
-  let people: Person[] = [];
-  let peopleLoad: Promise<void> | null = null;
-  const loadPeople = () =>
-    (peopleLoad ??= fetch('/api/users')
-      .then(async (res) => {
-        if (!res.ok) throw new Error(`/api/users: ${res.status}`);
-        people = ((await res.json()) as { users?: Person[] }).users ?? [];
-        render();
-        if (pick) updatePicker(pick.ta);
-      })
-      .catch((err: unknown) => console.warn('[comments] people unavailable:', err)));
-  const hasMentions = (t: Thread) =>
-    t.mentions.length > 0 || t.replies.some((r) => r.mentions.length > 0);
+  /** The server's first page of people for each @ query, so retyping is instant.
+   *  The picker never holds the whole org. */
+  const found = new Map<string, Person[]>();
+  const PICK_PAGE = 8;
+  let searchTimer: ReturnType<typeof setTimeout> | undefined;
+  function searchPeople(query: string) {
+    clearTimeout(searchTimer);
+    if (found.has(query)) return;
+    searchTimer = setTimeout(() => {
+      void fetch(`/api/users?q=${encodeURIComponent(query)}&limit=${PICK_PAGE}`)
+        .then(async (res) => {
+          if (!res.ok) throw new Error(`/api/users: ${res.status}`);
+          if (found.size > 200) found.clear();
+          found.set(query, ((await res.json()) as { users?: Person[] }).users ?? []);
+          if (pick) updatePicker(pick.ta);
+        })
+        .catch((err: unknown) => console.warn('[comments] people unavailable:', err));
+    }, 120);
+  }
 
   /** The agents listening on each site in view, from the site's heartbeats. */
   let listening = new Map<string, ReadonlySet<string>>();
@@ -990,7 +997,6 @@ import {
     surface,
     elsewhere: rankOf(t) >= 0 ? '' : t.page,
     site: t.site === SITE ? '' : t.site,
-    people,
     listening: listeningOn(t.site),
   });
 
@@ -1045,8 +1051,8 @@ import {
     const q =
       ta.selectionStart === ta.selectionEnd ? mentionQuery(ta.value, ta.selectionStart) : null;
     if (!q) return closePicker();
-    void loadPeople();
-    const options = pickOptions(q.query, people, me.email);
+    searchPeople(q.query);
+    const options = pickOptions(q.query, found.get(q.query) ?? [], me.email);
     if (!options.length) return closePicker();
     const kept = pick?.ta === ta && pick.start === q.start ? pick.index : 0;
     if (pick && pick.ta !== ta) closePicker();
@@ -1057,7 +1063,7 @@ import {
     const o = pick?.options[i];
     if (!pick || !o) return;
     const ta = pick.ta;
-    const handle = o.kind === 'agent' ? o.id : handleFor(o.person.email, people);
+    const handle = o.kind === 'agent' ? o.id : personHandle(o.person);
     const next = insertMention(ta.value, pick.start, ta.selectionStart, handle);
     closePicker();
     ta.value = next.text;
@@ -1087,7 +1093,7 @@ import {
     const next = box.nextElementSibling;
     const hint = next?.classList.contains('chint') ? next : null;
     const site = threadById(ta.dataset.reply)?.site ?? SITE;
-    const text = composeHint(ta.value, people, listeningOn(site));
+    const text = composeHint(ta.value, listeningOn(site));
     if (text && hint) hint.querySelector('span')!.textContent = text;
     else if (text)
       box.insertAdjacentHTML(
@@ -1599,7 +1605,6 @@ import {
     syncSites(shown);
     threads = shown.sites.flatMap((site) => on({ site }).threads());
     updateListening(shown);
-    if (!peopleLoad && threads.some(hasMentions)) void loadPeople();
     if (panel.expanded && !threadById(panel.expanded.id)) panel.expanded = null;
     renderPins();
     paint();
@@ -2081,6 +2086,14 @@ import {
     if (menuOpen && !e.composedPath().includes(menu)) closeMenu();
     if (!e.composedPath().includes(qbar) && !target.closest('[data-act="react-menu"]')) closeBar();
   });
+  // A sign-in picture that fails to load (expired, blocked) leaves the initials under it.
+  root.addEventListener(
+    'error',
+    (e) => {
+      if (e.target instanceof HTMLImageElement && e.target.closest('.av')) e.target.remove();
+    },
+    true,
+  );
   root.addEventListener('input', (e) => {
     const ta = e.target;
     if (!(ta instanceof HTMLTextAreaElement)) return;

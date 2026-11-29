@@ -7,7 +7,7 @@ import {
   isAgentId,
   isListening,
   LISTENING_MS,
-  resolveMentions,
+  mentionTokens,
   waitsOnAgent,
   type AgentId,
   type Person,
@@ -29,9 +29,9 @@ export function mentionQuery(text: string, caret: number): { start: number; quer
   return { start: m.index + m[1]!.length, query: m[2]!.toLowerCase() };
 }
 
-/** Who the picker offers for a query: agents first when they match (a bare `@`
- *  offers only "Any agent"), then people by name or email prefix. The viewer
- *  is never offered. */
+/** Who the picker offers for a query: matching agents first (a bare `@` offers
+ *  only "Any agent"), then the people the server found for it, in its order.
+ *  The viewer is never offered. */
 export function pickOptions(
   query: string,
   people: readonly Person[],
@@ -40,18 +40,9 @@ export function pickOptions(
 ): PickOption[] {
   const q = query.toLowerCase();
   const self = me.trim().toLowerCase();
-  const score = (p: Person): number => {
-    const name = p.name.toLowerCase();
-    const email = p.email.toLowerCase();
-    if (!q || name.startsWith(q) || email.startsWith(q)) return 2;
-    return name.split(/[\s._-]+/).some((w) => w.startsWith(q)) ? 1 : 0;
-  };
-  const ranked = people
+  const found = people
     .filter((p) => p.email.includes('@') && p.email.trim().toLowerCase() !== self)
-    .map((person, i) => ({ person, s: score(person), i }))
-    .filter((x) => x.s > 0)
-    .sort((a, b) => b.s - a.s || a.i - b.i)
-    .map(({ person }): PickOption => ({ kind: 'person', person }));
+    .map((person): PickOption => ({ kind: 'person', person }));
   const agents: PickOption[] = q
     ? [
         ...AGENTS.filter((a) => a.id.startsWith(q) || a.name.toLowerCase().startsWith(q)).map(
@@ -60,8 +51,15 @@ export function pickOptions(
         ...(ANY_AGENT.startsWith(q) ? [{ kind: 'agent', id: ANY_AGENT } as PickOption] : []),
       ]
     : [{ kind: 'agent', id: ANY_AGENT }];
-  return [...agents, ...ranked].slice(0, limit);
+  return [...agents, ...found].slice(0, limit);
 }
+
+/** What the picker inserts for a person: the server's handle, or the full email
+ *  when that handle is taken by an agent. */
+export const personHandle = (p: Person): string => {
+  const h = (p.handle || p.email).toLowerCase();
+  return isAgentId(h) || h === ANY_AGENT ? p.email.toLowerCase() : h;
+};
 
 /** Replaces the `@query` at `start` (and the rest of a handle the caret sits
  *  inside) with `@handle `, and says where the caret goes. */
@@ -145,12 +143,8 @@ export function agentStatus(t: Thread, listening: ReadonlySet<string>): AgentSta
 }
 
 /** The hint under a comment box whose text tags agents that no session listens for. */
-export function composeHint(
-  text: string,
-  people: readonly Person[],
-  listening: ReadonlySet<string>,
-): string | null {
-  const tagged = resolveMentions(text, people);
+export function composeHint(text: string, listening: ReadonlySet<string>): string | null {
+  const tagged = mentionTokens(text);
   if (tagged.includes(ANY_AGENT) && !listening.size)
     return 'No agent session is listening on this site yet. An agent replies when a teammate starts one.';
   const idle = tagged.filter((id) => isAgentId(id) && !listening.has(id));
@@ -164,6 +158,7 @@ export interface MentionItem {
   id: string;
   author: string;
   email: string;
+  picture: string;
   text: string;
   page: string;
   createdAt: string;
@@ -183,6 +178,7 @@ export function parseMentionItems(raw: unknown): MentionItem[] {
       id: s(m.id),
       author: s(m.author),
       email: s(m.email),
+      picture: s(m.picture),
       text: s(m.text),
       page: s(m.page),
       createdAt: s(m.createdAt),

@@ -171,7 +171,9 @@ textarea::placeholder { color: var(--fg-muted); }
 }
 .av.draft { background: var(--bg); color: var(--fg-muted); border: 1px dashed var(--fg-faint); line-height: 22px; }
 .av.agent { display: grid; place-items: center; background: var(--fg); color: var(--bg); }
-.av.agent .i { width: 14px; height: 14px; }
+.av.agent .i, .av.agent .logo { width: 14px; height: 14px; }
+.av { position: relative; overflow: hidden; }
+.av img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
 .via { color: var(--fg-muted); font-size: 12px; white-space: nowrap; }
 .mn { font-weight: 500; color: var(--fg); background: var(--bg-muted); border-radius: 4px; padding: 0 3px; }
 .mn.me { font-weight: 600; color: var(--accent-ink); background: var(--accent-tint); }

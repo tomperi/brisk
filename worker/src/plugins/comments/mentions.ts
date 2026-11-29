@@ -23,6 +23,9 @@ export const isAgentId = (id: unknown): id is AgentId => !!agentOf(id);
 export interface Person {
   email: string;
   name: string;
+  picture?: string;
+  /** What an @ tag for this person reads, from `GET /api/users`. */
+  handle?: string;
 }
 
 // `@` must open a token: start of text or after a non-word char, so the domain
@@ -77,14 +80,16 @@ export function handleFor(email: string, people: readonly Person[]): string {
 }
 
 /** Splits text into plain and mention runs for rendering. A run is a mention
- *  only when its handle resolves to someone in `mentions` (what the server
- *  stored), so the highlight always matches who was actually notified. */
+ *  only when its handle names someone in `mentions` (what the server stored),
+ *  so the highlight always matches who was actually notified, with no people
+ *  list needed. */
 export function mentionRuns(
   text: string,
   mentions: readonly string[],
-  people: readonly Person[],
 ): { text: string; mention: string | null }[] {
-  const map = handleMap(people);
+  const map = handleMap(
+    mentions.filter((m) => m.includes('@')).map((email) => ({ email, name: '' })),
+  );
   const runs: { text: string; mention: string | null }[] = [];
   let at = 0;
   for (const m of text.matchAll(TOKEN)) {

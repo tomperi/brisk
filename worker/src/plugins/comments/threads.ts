@@ -54,6 +54,8 @@ export interface Reply {
   /** The agent id (`claude`, `codex`, …) on a post by an agent session, else empty. */
   agent: string;
   onBehalfOfName: string;
+  /** The author's sign-in picture, '' when unknown. */
+  picture: string;
 }
 
 export interface Thread {
@@ -75,6 +77,7 @@ export interface Thread {
   mentions: string[];
   agent: string;
   onBehalfOfName: string;
+  picture: string;
   /** The agent session that took an `@agent` thread, until one answers. */
   claim: Claim | null;
   reaction: Emoji | null;
@@ -192,6 +195,7 @@ export function buildThreads(input: {
       mentions: [],
       agent: '',
       onBehalfOfName: '',
+      picture: '',
       claim: null,
       reaction: null,
       createdAt: d.createdAt,
@@ -238,6 +242,7 @@ export function buildThreads(input: {
           mentions: strs(d.mentions),
           agent: str(d.agent),
           onBehalfOfName: str(d.onBehalfOfName),
+          picture: str(d.createdByPicture),
           claim: claimOf(d.claim),
           reaction: parseEmoji(d.reaction),
           createdAt: d.createdAt,
@@ -256,6 +261,7 @@ export function buildThreads(input: {
               mentions: strs(r.mentions),
               agent: str(r.agent),
               onBehalfOfName: str(r.onBehalfOfName),
+              picture: str(r.createdByPicture),
             })),
           reactions: reactionsOn(d.id),
           unread: status !== 'deleted' && isUnread(d, own, me, seen[d.id]),

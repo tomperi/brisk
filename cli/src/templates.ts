@@ -58,7 +58,7 @@ const stop  = posts.subscribe({                                    // realtime
 ### Identity — who is looking at the page
 \`\`\`js
 const user = await brisk.me();   // { email, name, picture? }
-const team = await brisk.users(); // everyone who has signed in, with lastSeen
+const { users, next } = await brisk.users({ q: 'ana' }); // a page of people who signed in; next → { cursor }
 \`\`\`
 
 ### AI — server holds the keys

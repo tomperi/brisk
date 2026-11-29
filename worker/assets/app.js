@@ -313,33 +313,73 @@ async function loadMentions() {
   $('mentions-section').hidden = false;
 }
 
-const PEOPLE_SHOWN = 12;
+const PEOPLE_PAGE = 12;
 
-async function loadPeople() {
-  const res = await fetch('/api/users');
-  if (!res.ok) {
-    console.warn(`[dashboard] people unavailable: ${res.status}`);
-    return;
+/** A face for a person row: the sign-in picture, or initials when there is none. */
+function face(u) {
+  const span = cell('face', (u.name || u.email).trim().slice(0, 1).toUpperCase());
+  if (/^https:\/\//.test(u.picture || '')) {
+    const img = document.createElement('img');
+    img.src = u.picture;
+    img.alt = '';
+    img.loading = 'lazy';
+    img.referrerPolicy = 'no-referrer';
+    img.addEventListener('error', () => img.remove());
+    span.append(img);
   }
-  const { users = [] } = await res.json();
-  if (!users.length) return;
-  $('people-count').textContent = `${users.length} ${users.length === 1 ? 'person' : 'people'}`;
+  return span;
+}
+
+/** People, a page at a time from GET /api/users, searched on the server: the
+ *  dashboard never holds the whole org. */
+function loadPeople() {
+  let q = '';
+  let next = null;
+  let asked = 0;
   const row = (u) => {
     const li = document.createElement('li');
     li.className = 'person-row';
     const email = cell('meta by', u.email);
     email.title = u.email;
-    li.append(cell('name', u.name || u.email), email, cell('meta', `seen ${timeAgo(u.lastSeen)}`));
+    li.append(
+      face(u),
+      cell('name', u.name || u.email),
+      email,
+      cell('meta', `seen ${timeAgo(u.lastSeen)}`),
+    );
     return li;
   };
-  const show = (all) => {
-    $('people-list').replaceChildren(...(all ? users : users.slice(0, PEOPLE_SHOWN)).map(row));
-    $('people-more').hidden = all || users.length <= PEOPLE_SHOWN;
+  const page = async (more) => {
+    const ask = ++asked;
+    const params = new URLSearchParams({ limit: String(PEOPLE_PAGE) });
+    if (q) params.set('q', q);
+    if (more && next) params.set('cursor', next);
+    const res = await fetch(`/api/users?${params}`);
+    if (!res.ok) throw new Error(`/api/users: ${res.status}`);
+    const body = await res.json();
+    if (ask !== asked) return;
+    const users = body.users || [];
+    if (!more && !q && !users.length) return;
+    next = body.next || null;
+    if (more) $('people-list').append(...users.map(row));
+    else $('people-list').replaceChildren(...users.map(row));
+    $('people-count').textContent =
+      !more && q && !users.length ? `no one matches "${q}"` : 'people';
+    $('people-more').hidden = !next;
+    $('people-section').hidden = false;
   };
-  $('people-more').textContent = `show all ${users.length}`;
-  $('people-more').addEventListener('click', () => show(true));
-  show(false);
-  $('people-section').hidden = false;
+  const warn = (err) => console.warn('[dashboard] people unavailable:', err);
+  $('people-more').textContent = 'show more';
+  $('people-more').addEventListener('click', () => page(true).catch(warn));
+  let typing;
+  $('people-filter').addEventListener('input', (e) => {
+    clearTimeout(typing);
+    typing = setTimeout(() => {
+      q = e.target.value.trim();
+      page(false).catch(warn);
+    }, 150);
+  });
+  return page(false);
 }
 
 window.briskWhoami.then((user) => {

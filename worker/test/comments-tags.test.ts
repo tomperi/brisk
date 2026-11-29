@@ -5,7 +5,7 @@ import { createApp } from '../src/app';
 import type { AppEnv } from '../src/env';
 import { buildCloudflarePlatform } from '../src/platform/cloudflare/platform';
 import { comments } from '../src/plugins/comments';
-import { listUsers, recordUser } from '../src/users';
+import { recordUser, searchUsers } from '../src/users';
 
 const cfMake = (c: Context<AppEnv>) => buildCloudflarePlatform(c.env, c.executionCtx);
 const app = createApp(cfMake, undefined, [comments]);
@@ -51,6 +51,7 @@ describe('user list', () => {
     expect(res.status).toBe(200);
     const { users } = await res.json<{ users: { email: string; lastSeen: string }[] }>();
     const emails = users.map((u) => u.email);
+    expect(users.length).toBeLessThanOrEqual(20);
     expect(emails).toContain('dev@localhost');
     expect(emails).toContain('bob@team.com');
     expect(users.every((u) => typeof u.lastSeen === 'string')).toBe(true);
@@ -61,10 +62,64 @@ describe('user list', () => {
     await recordUser(db, { email: 'visitor', name: 'Visitor' });
     await recordUser(db, { email: 'ci@brisk', name: 'CI' });
     await recordUser(db, { email: 'Eve@Team.com', name: 'Eve' });
-    const emails = (await listUsers(db)).map((u) => u.email);
+    const emails = (await searchUsers(db, { limit: 100 })).users.map((u) => u.email);
     expect(emails).not.toContain('visitor');
     expect(emails).not.toContain('ci@brisk');
     expect(emails).toContain('eve@team.com');
+  });
+});
+
+describe('people search', () => {
+  type Page = { users: { email: string; handle: string; picture?: string }[]; next: string | null };
+  const get = async (query: string) => (await cc(`/api/users?${query}`)).json<Page>();
+
+  beforeAll(async () => {
+    const db = platform().db;
+    for (const [email, name] of [
+      ['sam.lee@team.com', 'Samantha Lee'],
+      ['sam@other.com', 'Sam Other'],
+      ['tamsin@team.com', 'Tamsin Ray'],
+      ['mosa@team.com', 'Mo Saunders'],
+    ] as const)
+      await recordUser(db, { email, name, picture: `https://pics.example/${name[0]}.png` });
+  });
+
+  it('ranks an exact handle, then prefixes, then letters in order', async () => {
+    const { users } = await get('q=sam');
+    const emails = users.map((u) => u.email);
+    expect(emails.slice(0, 2)).toEqual(['sam@other.com', 'sam.lee@team.com']);
+    // "mosa@" holds s, a, m in order: a fuzzy match, ranked after the prefixes.
+    expect(emails).toContain('mosa@team.com');
+    expect(emails.indexOf('mosa@team.com')).toBeGreaterThan(1);
+    expect((await get('q=tmsn')).users.map((u) => u.email)).toEqual(['tamsin@team.com']);
+    expect((await get('q=zzzz')).users).toEqual([]);
+  });
+
+  it('pages with a cursor until next is null, with no row twice', async () => {
+    const seen: string[] = [];
+    let cursor = '';
+    for (let i = 0; i < 20; i++) {
+      const page = await get(`limit=2${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
+      expect(page.users.length).toBeLessThanOrEqual(2);
+      seen.push(...page.users.map((u) => u.email));
+      if (!page.next) break;
+      cursor = page.next;
+    }
+    expect(new Set(seen).size).toBe(seen.length);
+    expect(seen).toEqual(
+      expect.arrayContaining(['bob@team.com', 'tamsin@team.com', 'sam@other.com']),
+    );
+    expect((await cc('/api/users?cursor=nope')).status).toBe(400);
+    expect((await get('limit=5000')).users.length).toBeLessThanOrEqual(100);
+  });
+
+  it('gives each person a handle: the local part only when no one else has it', async () => {
+    const { users } = await get('q=alice');
+    expect(users.map((u) => u.handle).sort()).toEqual(['alice@other.com', 'alice@team.com']);
+    expect((await get('q=tamsin')).users[0]).toMatchObject({
+      handle: 'tamsin',
+      picture: 'https://pics.example/T.png',
+    });
   });
 });
 

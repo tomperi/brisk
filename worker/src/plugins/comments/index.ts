@@ -10,11 +10,12 @@ import {
   awaitingAgent,
   followers,
   isAgentId,
+  mentionTokens,
   resolveMentions,
   type AgentId,
   type Claim,
 } from './mentions';
-import { listUsers } from '../../users';
+import { usersForHandles } from '../../users';
 import {
   buildThreads,
   parseEmoji,
@@ -99,6 +100,14 @@ async function reactionId(reactTo: string, emoji: Emoji, email: string): Promise
   return `rx-${[...hash.slice(0, 8)].map((b) => b.toString(16).padStart(2, '0')).join('')}`;
 }
 
+/** Who `text` tags. Looks up only the people its handles could name, so it
+ *  costs the same in a team of ten and an org of ten thousand. */
+async function mentionsIn(ctx: PluginActionCtx, text: string): Promise<string[]> {
+  const handles = [...new Set(mentionTokens(text))].slice(0, MAX_TAGS);
+  return resolveMentions(text, await usersForHandles(ctx.platform.db, handles));
+}
+const MAX_TAGS = 50;
+
 async function create(ctx: PluginActionCtx, args: Record<string, string>): Promise<Doc> {
   const site = args.site;
   const text = args.text ?? '';
@@ -117,7 +126,7 @@ async function create(ctx: PluginActionCtx, args: Record<string, string>): Promi
   const agent = agentArg(args.as);
   const agentName = agent ? agentOf(agent)!.name : '';
   const by = agent ? `${agentName} (via ${authorOf(ctx.user)})` : authorOf(ctx.user);
-  const mentions = text ? resolveMentions(text, await listUsers(ctx.platform.db)) : [];
+  const mentions = text ? await mentionsIn(ctx, text) : [];
   const fields = {
     text,
     page: args.page ?? '',
@@ -138,7 +147,11 @@ async function create(ctx: PluginActionCtx, args: Record<string, string>): Promi
           onBehalfOf: ctx.user.email,
           onBehalfOfName: authorOf(ctx.user),
         }
-      : { createdBy: by, createdByEmail: ctx.user.email }),
+      : {
+          createdBy: by,
+          createdByEmail: ctx.user.email,
+          ...(ctx.user.picture ? { createdByPicture: ctx.user.picture } : {}),
+        }),
     resolved: false,
     deleted: false,
   };
@@ -452,6 +465,7 @@ async function mentionsOfMe(ctx: PluginActionCtx): Promise<unknown> {
       id: row.id,
       author: String(c.createdBy ?? ''),
       email: String(c.createdByEmail ?? ''),
+      picture: String(c.createdByPicture ?? ''),
       text: String(c.text ?? ''),
       page: String(c.page ?? ''),
       createdAt: row.created_at,

@@ -395,7 +395,7 @@ Full reference lives on your instance at `/docs`. The shape of it:
 | ------------------------------ | ------------------------------------------------------------------------------- |
 | `brisk.db.collection(name)`    | Schemaless JSON docs: `create / list / get / update / set / delete / subscribe` |
 | `brisk.me()`                   | `{ email, name, picture }` of whoever is looking at the page                    |
-| `brisk.users()`                | Everyone who has signed in to the instance, with when they were last seen       |
+| `brisk.users({ q, cursor })`   | A page of the people who have signed in, searched by name or email (fuzzy)      |
 | `brisk.ai.chat(prompt, opts?)` | LLM calls proxied through the server's keys                                     |
 | `brisk.fs.upload(files)`       | Permanent URLs for user uploads                                                 |
 | `brisk.channel(name)`          | Realtime messaging + presence per site                                          |

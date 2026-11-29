@@ -7,6 +7,7 @@ import {
   mentionHref,
   mentionQuery,
   parseMentionItems,
+  personHandle,
   pickOptions,
   staleIn,
   takeDeepLink,
@@ -71,7 +72,6 @@ const opts: ThreadOpts = {
   me: ME,
   surface: 'panel',
   elsewhere: '',
-  people: PEOPLE,
   listening: new Set(),
 };
 const NOT_LISTENING = 'Waiting for Claude — no Claude session is listening on this site.';
@@ -106,7 +106,7 @@ describe('mention tokens and handles', () => {
   });
 
   it('highlights only the handles the server stored as mentions', () => {
-    const runs = mentionRuns('hi @ana and @bo@example.com', ['ana@example.com'], PEOPLE);
+    const runs = mentionRuns('hi @ana and @bo@example.com', ['ana@example.com']);
     expect(runs).toEqual([
       { text: 'hi ', mention: null },
       { text: '@ana', mention: 'ana@example.com' },
@@ -187,7 +187,7 @@ describe('pickOptions', () => {
     expect(empty[0]).toEqual({ kind: 'agent', id: 'agent' });
     expect(empty.filter((o) => o.kind === 'agent')).toHaveLength(1);
     expect(empty.map((o) => (o.kind === 'agent' ? o.id : o.person.email))).not.toContain(ME);
-    expect(pickOptions('cl', PEOPLE, ME)).toEqual([{ kind: 'agent', id: 'claude' }]);
+    expect(pickOptions('cl', [], ME)).toEqual([{ kind: 'agent', id: 'claude' }]);
     expect(pickOptions('c', [], ME).map((o) => o.kind === 'agent' && o.id)).toEqual([
       'claude',
       'codex',
@@ -198,16 +198,25 @@ describe('pickOptions', () => {
     expect(pickOptions('ag', [], ME)).toEqual([{ kind: 'agent', id: 'agent' }]);
   });
 
-  it('ranks a name or email prefix above a later-word match', () => {
+  it('keeps the order the server found people in, and drops me', () => {
     const people = [
-      { email: 'zed@example.com', name: 'Zed Chen' },
-      { email: 'chen@example.com', name: 'Chen Wu' },
+      { email: 'zed@example.com', name: 'Zed Chen', handle: 'zed' },
+      { email: ME, name: 'Tom Peri' },
+      { email: 'chen@example.com', name: 'Chen Wu', handle: 'chen' },
     ];
     expect(
       pickOptions('chen', people, ME).map((o) => o.kind === 'person' && o.person.email),
-    ).toEqual(['chen@example.com', 'zed@example.com']);
-    expect(pickOptions('nobody', PEOPLE, ME)).toEqual([]);
+    ).toEqual(['zed@example.com', 'chen@example.com']);
+    expect(pickOptions('nobody', [], ME)).toEqual([]);
     expect(pickOptions('', PEOPLE, ME, 2)).toHaveLength(2);
+  });
+
+  it('inserts the server handle, or the email when an agent owns that handle', () => {
+    expect(personHandle({ email: 'ana@example.com', name: 'Ana', handle: 'ana' })).toBe('ana');
+    expect(personHandle({ email: 'bo@other.org', name: 'Bo' })).toBe('bo@other.org');
+    expect(personHandle({ email: 'codex@example.com', name: 'C', handle: 'codex' })).toBe(
+      'codex@example.com',
+    );
   });
 });
 
@@ -266,11 +275,11 @@ describe('agent listening state', () => {
   });
 
   it('hints under a box that tags an agent no session listens for', () => {
-    expect(composeHint('please @Claude look', PEOPLE, new Set())).toContain('No Claude session');
-    expect(composeHint('please @claude look', PEOPLE, new Set(['claude']))).toBeNull();
-    expect(composeHint('@agent anyone?', PEOPLE, new Set())).toContain('No agent session');
-    expect(composeHint('@agent anyone?', PEOPLE, new Set(['codex']))).toBeNull();
-    expect(composeHint('email claude@example.com', PEOPLE, new Set())).toBeNull();
+    expect(composeHint('please @Claude look', new Set())).toContain('No Claude session');
+    expect(composeHint('please @claude look', new Set(['claude']))).toBeNull();
+    expect(composeHint('@agent anyone?', new Set())).toContain('No agent session');
+    expect(composeHint('@agent anyone?', new Set(['codex']))).toBeNull();
+    expect(composeHint('email claude@example.com', new Set())).toBeNull();
   });
 });
 
@@ -350,16 +359,11 @@ describe('mention inbox', () => {
 
 describe('mention rendering', () => {
   it('turns stored mentions into chips, the viewer louder, all escaped', () => {
-    const html = textHtml(
-      '<i>@ana</i> @tom @nobody',
-      ['ana@example.com', ME],
-      PEOPLE,
-      'Tom@Example.com',
-    );
+    const html = textHtml('<i>@ana</i> @tom @nobody', ['ana@example.com', ME], 'Tom@Example.com');
     expect(html).toBe(
       '&lt;i&gt;<span class="mn" title="ana@example.com">@ana</span>&lt;/i&gt; <span class="mn me" title="tom@example.com">@tom</span> @nobody',
     );
-    expect(textHtml('a < b', [], PEOPLE, ME)).toBe('a &lt; b');
+    expect(textHtml('a < b', [], ME)).toBe('a &lt; b');
   });
 
   it('carries mentions and the Claude agent fields through buildThreads', () => {
@@ -379,6 +383,14 @@ describe('mention rendering', () => {
     expect(html).toContain('class="av agent"');
     expect(html).toContain('<span class="via">via Bo Chen</span>');
     expect(html).toContain('title="Claude Code, run by Bo Chen"');
+    expect(html).toContain('<svg class="logo"');
+  });
+
+  it('shows the author sign-in picture over the initials, only from https', () => {
+    const t = threadOf([doc('a', 0, { createdByPicture: 'https://lh3.example/p.jpg' })]);
+    expect(threadHtml(t, opts)).toContain('<img src="https://lh3.example/p.jpg"');
+    const bad = threadOf([doc('a', 0, { createdByPicture: 'javascript:alert(1)' })]);
+    expect(threadHtml(bad, opts)).not.toContain('<img');
   });
 
   it('puts the Claude status line in the open thread footer', () => {

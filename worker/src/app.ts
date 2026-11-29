@@ -36,7 +36,7 @@ import type { DbEvent, Platform } from './platform/types';
 import { PLUGINS } from './plugins';
 import { resolveEnabled, withMandatory } from './plugins/resolve';
 import { registerPluginRoutes } from './plugins/routes';
-import { listUsers, recordUser } from './users';
+import { recordUser, searchUsers, UserSearchError } from './users';
 import { injectWidgets } from './plugins/inject';
 import { PLUGIN_COLLECTION_PREFIX, type Plugin } from './plugins/types';
 
@@ -210,7 +210,21 @@ export function createApp(
 
   app.get('/api/me', (c) => c.json(c.var.user));
 
-  app.get('/api/users', async (c) => c.json({ users: await listUsers(c.var.platform.db) }));
+  app.get('/api/users', async (c) => {
+    const limit = c.req.query('limit');
+    try {
+      return c.json(
+        await searchUsers(c.var.platform.db, {
+          q: c.req.query('q'),
+          cursor: c.req.query('cursor'),
+          limit: limit === undefined ? undefined : Number(limit),
+        }),
+      );
+    } catch (err) {
+      if (err instanceof UserSearchError) return c.json({ error: err.message }, 400);
+      throw err;
+    }
+  });
 
   // Behind the auth gate on purpose: `brisk login` needs the user resolved.
   // GET confirms (consent page for browser sessions); POST mints the token.
