@@ -2263,7 +2263,7 @@ import {
       const s = on({ site });
       if (s.live() || !threads.some((t) => t.site === site && followedByAgent(t, t.replies)))
         continue;
-      void s.refresh();
+      s.refresh().catch((err: unknown) => console.warn('[comments] comments unavailable:', err));
       s.readBeat().catch((err: unknown) =>
         console.warn('[comments] agent status unavailable:', err),
       );

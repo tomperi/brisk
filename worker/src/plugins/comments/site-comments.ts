@@ -183,7 +183,7 @@ export function siteComments(
   };
   const warnBeat = (err: unknown) => console.warn('[comments] agent status unavailable:', err);
   const reload = () => {
-    void refresh();
+    refresh().catch((err: unknown) => console.warn('[comments] comments unavailable:', err));
     readBeat().catch(warnBeat);
   };
   const socket = roomSocket(site, [COLLECTION, SEEN, AGENT], {
