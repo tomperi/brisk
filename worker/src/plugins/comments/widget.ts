@@ -133,7 +133,7 @@ import {
   const found = new Map<string, Person[]>();
   const PICK_PAGE = 8;
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
-  function searchPeople(query: string) {
+  function searchPeople(query: string, ta: HTMLTextAreaElement) {
     clearTimeout(searchTimer);
     if (found.has(query)) return;
     searchTimer = setTimeout(() => {
@@ -142,7 +142,8 @@ import {
           if (!res.ok) throw new Error(`/api/users: ${res.status}`);
           if (found.size > 200) found.clear();
           found.set(query, ((await res.json()) as { users?: Person[] }).users ?? []);
-          if (pick) updatePicker(pick.ta);
+          // The picker may have closed while it had no one to show yet.
+          if (root.activeElement === ta) updatePicker(ta);
         })
         .catch((err: unknown) => console.warn('[comments] people unavailable:', err));
     }, 120);
@@ -1051,7 +1052,7 @@ import {
     const q =
       ta.selectionStart === ta.selectionEnd ? mentionQuery(ta.value, ta.selectionStart) : null;
     if (!q) return closePicker();
-    searchPeople(q.query);
+    searchPeople(q.query, ta);
     const options = pickOptions(q.query, found.get(q.query) ?? [], me.email);
     if (!options.length) return closePicker();
     const kept = pick?.ta === ta && pick.start === q.start ? pick.index : 0;
