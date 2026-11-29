@@ -232,6 +232,32 @@ describe('panelHtml', () => {
     expect(heads).toEqual(['This page', 'app.html?v=2#/campaigns']);
   });
 
+  it('shows the old-drafts notice at the top of the list, also when nothing is unread', () => {
+    const notice = '<div class="old-drafts">2 unsent</div>';
+    const listOf = (html: string) =>
+      /<div class="list">([\s\S]*)<\/div>\n<div class="ft">/.exec(html)?.[1] ?? '';
+    const render = (threads: ReturnType<typeof buildThreads>, filter: 'unread' | 'open') => {
+      const state = { open: true, scope: 'page' as const, filter, expanded: null };
+      return panelHtml(
+        panelView(threads, state, () => 0),
+        state,
+        {
+          site: 's',
+          picking: false,
+          oldDrafts: notice,
+          thread: () => opts,
+        },
+      );
+    };
+    const empty = listOf(render([], 'unread'));
+    expect(empty.startsWith(notice)).toBe(true);
+    expect(text(empty)).toContain("You're all caught up");
+    const threads = buildThreads({ site: 's', docs: [doc('a', 0)], seen: {}, me: ME });
+    const full = listOf(render(threads, 'open'));
+    expect(full.startsWith(notice)).toBe(true);
+    expect(text(full)).toContain('text a');
+  });
+
   it('offers a whole-page comment beside Comment', () => {
     const state = { open: true, scope: 'page' as const, filter: 'open' as const, expanded: null };
     const html = panelHtml(
