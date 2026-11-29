@@ -1,4 +1,4 @@
-import { anchorLines, anchorOfRecord, type Anchor, type AnchorFields } from './anchor';
+import { anchorLines, anchorOfRecord, type Anchor } from './anchor';
 import { isUnread } from './inbox';
 import type { Claim } from './mentions';
 
@@ -22,20 +22,6 @@ export interface Reaction {
   by: Person[];
   mine: string | null;
 }
-
-export type Draft = AnchorFields & {
-  id: string;
-  text: string;
-  page: string;
-  /** The route `page` ends with ('' for none); absent on drafts saved before routes counted. */
-  route?: string;
-  label: string;
-  textSnippet: string;
-  html: string;
-  /** The element's data-* attributes, often the fastest grep for an agent. */
-  dataAttrs?: string;
-  createdAt: string;
-};
 
 export interface StoredDoc {
   id: string;
@@ -62,7 +48,6 @@ export interface Thread {
   id: string;
   /** The site that stores the thread: every write about it goes there. */
   site: string;
-  kind: 'draft' | 'published';
   page: string;
   /** The route `page` ends with ('' for none); undefined when saved before routes counted. */
   route: string | undefined;
@@ -166,117 +151,75 @@ function groupReactions(docs: readonly StoredDoc[], me: string): Reaction[] {
 
 export function buildThreads(input: {
   site: string;
-  drafts: readonly Draft[];
   docs: readonly StoredDoc[];
   seen: Readonly<Record<string, string>>;
   me: string;
 }): Thread[] {
-  const { site, drafts, docs, seen, me } = input;
+  const { site, docs, seen, me } = input;
   const children = new Map<string, StoredDoc[]>();
   for (const d of docs) {
     const parent = str(d.parentId);
     if (parent) children.set(parent, [...(children.get(parent) ?? []), d]);
   }
-  const threads: Thread[] = [
-    ...drafts.map((d) => ({
-      id: d.id,
-      site,
-      kind: 'draft' as const,
-      page: d.page,
-      route: d.route,
-      anchor: anchorOfRecord(d),
-      label: d.label,
-      textSnippet: d.textSnippet,
-      status: 'open' as const,
-      statusBy: '',
-      author: 'You',
-      email: me,
-      text: d.text,
-      mentions: [],
-      agent: '',
-      onBehalfOfName: '',
-      picture: '',
-      claim: null,
-      reaction: null,
-      createdAt: d.createdAt,
-      activityAt: d.createdAt,
-      replies: [],
-      reactions: [],
-      unread: false,
-      seenAt: undefined,
-      num: 0,
-    })),
-    ...docs
-      .filter((d) => !str(d.parentId))
-      .map((d) => {
-        const kids = (children.get(d.id) ?? []).sort((a, b) =>
-          a.createdAt < b.createdAt ? -1 : 1,
+  const threads: Thread[] = docs
+    .filter((d) => !str(d.parentId))
+    .map((d) => {
+      const kids = (children.get(d.id) ?? []).sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
+      const own = kids.filter((k) => !k.reaction);
+      const reactionDocs = kids.filter((k) => k.reaction && !k.deleted);
+      const reactionsOn = (target: string) =>
+        groupReactions(
+          reactionDocs.filter((k) => (str(k.reactTo) || d.id) === target),
+          me,
         );
-        const own = kids.filter((k) => !k.reaction);
-        const reactionDocs = kids.filter((k) => k.reaction && !k.deleted);
-        const reactionsOn = (target: string) =>
-          groupReactions(
-            reactionDocs.filter((k) => (str(k.reactTo) || d.id) === target),
-            me,
-          );
-        const status = statusOf(d);
-        return {
-          id: d.id,
-          site,
-          kind: 'published' as const,
-          page: str(d.page),
-          route: typeof d.route === 'string' ? d.route : undefined,
-          anchor: anchorOfRecord(d),
-          label: str(d.label),
-          textSnippet: str(d.textSnippet),
-          status,
-          statusBy:
-            status === 'deleted'
-              ? str(d.deletedBy)
-              : status === 'resolved'
-                ? str(d.resolvedBy)
-                : '',
-          author: str(d.createdBy),
-          email: str(d.createdByEmail),
-          text: str(d.text),
-          mentions: strs(d.mentions),
-          agent: str(d.agent),
-          onBehalfOfName: str(d.onBehalfOfName),
-          picture: str(d.createdByPicture),
-          claim: claimOf(d.claim),
-          reaction: parseEmoji(d.reaction),
-          createdAt: d.createdAt,
-          activityAt: own
-            .filter((r) => !r.deleted)
-            .reduce((at, r) => later(at, r.createdAt), d.createdAt),
-          replies: own
-            .filter((r) => !r.deleted)
-            .map((r) => ({
-              id: r.id,
-              author: str(r.createdBy),
-              email: str(r.createdByEmail),
-              text: str(r.text),
-              createdAt: r.createdAt,
-              reactions: reactionsOn(r.id),
-              mentions: strs(r.mentions),
-              agent: str(r.agent),
-              onBehalfOfName: str(r.onBehalfOfName),
-              picture: str(r.createdByPicture),
-            })),
-          reactions: reactionsOn(d.id),
-          unread: status !== 'deleted' && isUnread(d, own, me, seen[d.id]),
-          seenAt: seen[d.id],
-          num: 0,
-        };
-      }),
-  ];
+      const status = statusOf(d);
+      return {
+        id: d.id,
+        site,
+        page: str(d.page),
+        route: typeof d.route === 'string' ? d.route : undefined,
+        anchor: anchorOfRecord(d),
+        label: str(d.label),
+        textSnippet: str(d.textSnippet),
+        status,
+        statusBy:
+          status === 'deleted' ? str(d.deletedBy) : status === 'resolved' ? str(d.resolvedBy) : '',
+        author: str(d.createdBy),
+        email: str(d.createdByEmail),
+        text: str(d.text),
+        mentions: strs(d.mentions),
+        agent: str(d.agent),
+        onBehalfOfName: str(d.onBehalfOfName),
+        picture: str(d.createdByPicture),
+        claim: claimOf(d.claim),
+        reaction: parseEmoji(d.reaction),
+        createdAt: d.createdAt,
+        activityAt: own
+          .filter((r) => !r.deleted)
+          .reduce((at, r) => later(at, r.createdAt), d.createdAt),
+        replies: own
+          .filter((r) => !r.deleted)
+          .map((r) => ({
+            id: r.id,
+            author: str(r.createdBy),
+            email: str(r.createdByEmail),
+            text: str(r.text),
+            createdAt: r.createdAt,
+            reactions: reactionsOn(r.id),
+            mentions: strs(r.mentions),
+            agent: str(r.agent),
+            onBehalfOfName: str(r.onBehalfOfName),
+            picture: str(r.createdByPicture),
+          })),
+        reactions: reactionsOn(d.id),
+        unread: status !== 'deleted' && isUnread(d, own, me, seen[d.id]),
+        seenAt: seen[d.id],
+        num: 0,
+      };
+    });
   const byCreation = (a: Thread, b: Thread) =>
     a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.id < b.id ? -1 : 1;
-  const ordered = [
-    ...threads.filter((t) => t.kind === 'published').sort(byCreation),
-    ...threads.filter((t) => t.kind === 'draft').sort(byCreation),
-  ];
-  ordered.forEach((t, i) => (t.num = i + 1));
+  [...threads].sort(byCreation).forEach((t, i) => (t.num = i + 1));
   return threads;
 }
 
@@ -287,8 +230,7 @@ export const matches = (t: Thread, filter: Filter, expanded: Expanded | null): b
   filter === 'unread' ? t.status !== 'deleted' && unreadInList(t, expanded) : t.status === filter;
 
 export const pinShown = (t: Thread, filter: Filter): boolean =>
-  t.kind === 'draft' ||
-  (filter === 'unread' || filter === 'open' ? t.status === 'open' : t.status === filter);
+  filter === 'unread' || filter === 'open' ? t.status === 'open' : t.status === filter;
 
 export interface PageGroup {
   site: string;
@@ -299,7 +241,6 @@ export interface PageGroup {
 }
 
 export interface PanelView {
-  drafts: Thread[];
   groups: PageGroup[];
   scopeCounts: Record<Scope, number>;
   filterCounts: Record<Filter, number>;
@@ -315,9 +256,8 @@ export function panelView(
 ): PanelView {
   const { scope, filter, expanded } = state;
   const inScope = (t: Thread, s: Scope) => s === 'site' || rankOf(t) >= 0;
-  const posted = threads.filter((t) => t.kind === 'published');
-  const count = (pred: (t: Thread) => boolean) => posted.filter(pred).length;
-  const shown = posted
+  const count = (pred: (t: Thread) => boolean) => threads.filter(pred).length;
+  const shown = threads
     .filter((t) => inScope(t, scope) && matches(t, filter, expanded))
     .sort(
       (a, b) =>
@@ -336,9 +276,6 @@ export function panelView(
   const order = (g: PageGroup) => (g.rank < 0 ? Number.MAX_SAFE_INTEGER : g.rank);
   const groups = [...byPage.values()].sort((a, b) => order(a) - order(b));
   return {
-    drafts: threads
-      .filter((t) => t.kind === 'draft' && inScope(t, scope))
-      .sort((a, b) => a.num - b.num),
     groups,
     scopeCounts: {
       page: count((t) => inScope(t, 'page') && matches(t, filter, expanded)),
@@ -379,10 +316,8 @@ const byLine = (e: { author: string; onBehalfOfName: string }) =>
   e.onBehalfOfName ? `${e.author} via ${e.onBehalfOfName}` : e.author;
 
 export function threadMarkdown(t: Thread): string {
-  const status = t.kind === 'draft' ? 'draft' : t.status;
-  const id = t.kind === 'draft' ? '' : `[${t.id}] `;
   const lines = [
-    `## #${t.num} ${id}(${status}) ${t.reaction ? `${t.reaction} reaction` : t.text}`,
+    `## #${t.num} [${t.id}] (${t.status}) ${t.reaction ? `${t.reaction} reaction` : t.text}`,
     `- page: \`${t.page}\``,
     ...anchorLines(t.anchor),
   ];

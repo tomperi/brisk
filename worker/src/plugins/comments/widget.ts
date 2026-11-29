@@ -1,11 +1,8 @@
 /* Brisk comments widget. Injected into pages that enable the comments plugin.
- * Drafts live in localStorage (local-first); publishing promotes them to
- * brisk.db via the plugin's server actions, which stamp the author and append
- * an audit event. Each site's data lives in its SiteComments (site-comments.ts). */
+ * Every write goes through the plugin's server actions, which stamp the author
+ * and append an audit event. Each site's data lives in its SiteComments (site-comments.ts). */
 import {
   anchorFields,
-  anchorLines,
-  anchorOfRecord,
   captureQuote,
   flatten,
   locateQuote,
@@ -14,6 +11,7 @@ import {
   type FlatText,
   type Quote,
 } from './anchor';
+import { submitComment, type NewComment } from './compose';
 import { icon } from './icons';
 import {
   composeHint,
@@ -125,8 +123,6 @@ import {
   };
   let threads: Thread[] = [];
   const threadById = (id: string | undefined) => threads.find((t) => t.id === id);
-  const allDrafts = () => shown.sites.flatMap((site) => on({ site }).drafts());
-  const draftById = (id: string | undefined) => allDrafts().find((d) => d.id === id);
 
   /** The server's first page of people for each @ query, so retyping is instant.
    *  The picker never holds the whole org. */
@@ -224,7 +220,7 @@ import {
 
   async function writeSeen(id: string, stamp: string) {
     const t = threadById(id);
-    if (!t || t.kind === 'draft') return;
+    if (!t) return;
     try {
       await on(t).markSeen(id, stamp);
       if (stamp) {
@@ -483,8 +479,7 @@ import {
   const toast = (m: string) => {
     toastEl.textContent = m;
     toastEl.classList.add('show');
-    // One timer, reset per toast — an earlier toast's timer must not cut a
-    // later message (e.g. the publish-all summary) short.
+    // One timer, reset per toast: an earlier toast's timer must not cut a later message short.
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1800);
   };
@@ -842,7 +837,7 @@ import {
   async function setReaction(threadId: string, to: string, emoji: Emoji, how: 'add' | 'toggle') {
     const t = threadById(threadId);
     const target = t?.id === to ? t : t?.replies.find((r) => r.id === to);
-    if (!t || t.kind === 'draft' || !target) return;
+    if (!t || !target) return;
     const mine = target.reactions.find((r) => r.emoji === emoji)?.mine ?? null;
     const k = `${to}:${emoji}`;
     if ((mine && how === 'add') || reacting.has(k)) return;
@@ -931,7 +926,7 @@ import {
     const opened = showPop(
       `<div class="compose"><p class="ctx">New comment · ${q ? 'on the selected words' : anchor.kind === 'page' ? 'on the whole page' : escapeHtml(nameOf(el))}</p>${q ? quoteHtml(q, false, 200) : ''}
       <div class="field"><textarea placeholder="Add a comment…" aria-label="Comment"></textarea></div>
-      <div class="bar"><span class="note">Saved in your browser</span><button class="btn sm ghost" data-cancel>Cancel</button><button class="btn sm pri" data-save>Save draft</button></div></div>`,
+      <div class="bar"><button class="btn sm ghost" data-cancel>Cancel</button><button class="btn sm pri" data-post>Comment</button></div></div>`,
       x,
       y,
     );
@@ -944,44 +939,29 @@ import {
     const ta = pop.querySelector('textarea')!;
     ta.focus();
     pop.querySelector<HTMLElement>('[data-cancel]')!.onclick = closePop;
-    pop.querySelector<HTMLElement>('[data-save]')!.onclick = () => {
-      const text = ta.value.trim();
-      if (!text) {
-        ta.focus();
-        return;
-      }
-      on(home).saveDraft({
-        id: `d-${Date.now().toString(36)}-${Math.floor(performance.now())}`,
-        text,
-        page: home.page,
-        route: home.route,
-        ...anchorFields(anchor),
-        ...(anchor.kind === 'page'
-          ? { label: '', textSnippet: '', html: '' }
-          : {
-              ...elementFields(el),
-              dataAttrs: clean(
-                [...el.attributes]
-                  .filter((a) => a.name.startsWith('data-'))
-                  .map((a) => `${a.name}="${a.value}"`)
-                  .join(' '),
-                200,
-              ),
-            }),
-        createdAt: new Date().toISOString(),
-      });
-      closePop();
+    const send = pop.querySelector<HTMLButtonElement>('[data-post]')!;
+    const at: NewComment = {
+      page: home.page,
+      route: home.route,
+      anchor,
+      ...(anchor.kind === 'page' ? { label: '', textSnippet: '', html: '' } : elementFields(el)),
+    };
+    send.onclick = async () => {
+      if (!ta.value.trim()) return ta.focus();
+      const sent = await submitComment(ta, send, (args) => on(home).act('create', args), at);
+      const open = pop.contains(ta) && pop.classList.contains('in');
+      if (sent === 'failed')
+        return toast(open ? 'Comment not posted. Your text is still here.' : 'Comment not posted');
+      if (sent === 'skipped') return;
       render();
-      if (after === 'done') {
-        toast('Draft saved');
-        return;
-      }
-      toast('Draft saved. Click the next spot, or Esc to stop.');
+      if (!open) return;
+      closePop();
+      if (after === 'done') return toast('Comment posted');
+      toast('Comment posted. Click the next spot, or Esc to stop.');
       setPick(true);
     };
     ta.onkeydown = (ev) => {
-      if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey))
-        pop.querySelector<HTMLElement>('[data-save]')!.click();
+      if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) send.click();
       if (ev.key === 'Escape') closePop();
     };
     return true;
@@ -994,7 +974,6 @@ import {
     lost: anchorLost(t.id),
     me: me.email,
     surface,
-    elsewhere: rankOf(t) >= 0 ? '' : t.page,
     site: t.site === SITE ? '' : t.site,
     listening: listeningOn(t.site),
   });
@@ -1112,9 +1091,7 @@ import {
     const newList = container.querySelector('.list');
     if (newList) newList.scrollTop = scroll;
     for (const ta of container.querySelectorAll<HTMLTextAreaElement>('textarea[data-keep]')) {
-      const draft = draftById(ta.dataset.draft);
-      if (draft) ta.defaultValue = draft.text;
-      ta.value = buffers.get(ta.dataset.keep!) ?? draft?.text ?? '';
+      ta.value = buffers.get(ta.dataset.keep!) ?? '';
       const send = ta.parentElement?.querySelector<HTMLButtonElement>('.send');
       if (send) send.disabled = !ta.value.trim();
       autogrow(ta);
@@ -1171,77 +1148,9 @@ import {
     }
   }
 
-  function discardDraft(t: Thread) {
-    const { id } = t;
-    on(t).dropDrafts([id]);
-    buffers.delete(`draft:${id}`);
-    armed = null;
-    if (panel.expanded?.id === id) panel.expanded = null;
-    if (popThread?.id === id) closePop();
-    render();
-    toast('Draft discarded');
-  }
-
-  function saveDraftEdit(id: string): boolean {
-    const t = threadById(id);
-    const d = t && draftById(id);
-    const text = buffers.get(`draft:${id}`)?.trim();
-    if (!t || !d || text === undefined) return !!d;
-    if (!text) return false;
-    on(t).saveDraft({ ...d, text });
-    buffers.delete(`draft:${id}`);
-    return true;
-  }
-
-  async function publishDraft(id: string): Promise<boolean> {
-    if (!saveDraftEdit(id)) return false;
-    const t = threadById(id);
-    if (!t) return true; // already gone — nothing left to publish
-    try {
-      const doc = await on(t).publish(id);
-      if (!doc) return true;
-      if (panel.expanded?.id === id)
-        panel.expanded = { id: doc.id, since: undefined, wasUnread: false };
-      if (popThread?.id === id) closePop();
-      render();
-      return true;
-    } catch {
-      toast('Publish failed. The draft is kept.');
-      return false;
-    }
-  }
-
-  async function publishAll(): Promise<void> {
-    let ok = 0,
-      failed = 0;
-    for (const d of allDrafts()) (await publishDraft(d.id)) ? ok++ : failed++;
-    toast(
-      failed
-        ? `Published ${ok} of ${ok + failed}. The failed drafts are kept.`
-        : `Published ${ok} draft${ok === 1 ? '' : 's'}`,
-    );
-  }
-
   // ---- markdown export ------------------------------------------------------
-  function draftsMarkdown(): string {
-    const parts: string[] = [];
-    for (const site of shown.sites) {
-      const drafts = on({ site }).drafts();
-      if (!drafts.length) continue;
-      let out = `# comment drafts on ${site}\n`;
-      for (const d of drafts) {
-        out += `\n## ${d.text}\n- page: \`${d.page}\`\n`;
-        for (const line of anchorLines(anchorOfRecord(d))) out += `${line}\n`;
-        if (d.textSnippet) out += `- text: "${d.textSnippet}"\n`;
-        if (d.dataAttrs) out += `- data: \`${d.dataAttrs}\`\n`;
-      }
-      parts.push(out);
-    }
-    return parts.join('\n');
-  }
-
-  /** The whole log, drafts and published, with replies and reactions. One
-   *  section per site in view, each the twin of `brisk plugin comments export`. */
+  /** The whole log, with replies and reactions: one section per site in view,
+   *  each the twin of `brisk plugin comments export`. */
   const commentsMarkdown = () =>
     shown.sites
       .map(
@@ -1484,7 +1393,7 @@ import {
       pin.className = [
         'pin',
         t.reaction ? 'reaction' : '',
-        t.kind === 'draft' ? 'draft' : t.status !== 'open' ? t.status : t.unread ? '' : 'read',
+        t.status !== 'open' ? t.status : t.unread ? '' : 'read',
         t.id === focusedId() ? 'on' : '',
         pin.classList.contains('flash') ? 'flash' : '',
       ]
@@ -1654,7 +1563,6 @@ import {
       panelHtml(view, panel, {
         site: SITE,
         picking,
-        drafts: allDrafts().length,
         thread: (t) => threadOpts(t, 'panel'),
         mentions: mentionItems && {
           on: mentionsView,
@@ -1704,7 +1612,7 @@ import {
     const t = threadById(id);
     if (!t) return;
     setMentionsView(false);
-    if (t.kind === 'published' && !matches(t, panel.filter, null)) setFilter(t.status);
+    if (!matches(t, panel.filter, null)) setFilter(t.status);
     if (panel.scope === 'page' && rankOf(t) < 0) {
       panel.scope = 'site';
       remember('scope', 'site');
@@ -1745,11 +1653,9 @@ import {
   wide.addEventListener('change', applyDock);
 
   let menuOpen: { items: () => MenuItem[]; head?: () => string } | null = null;
-  let menuArmed = '';
   function closeMenu() {
     if (!menuOpen) return;
     menuOpen = null;
-    menuArmed = '';
     menu.classList.remove('in');
     setTimeout(() => !menuOpen && menu.classList.remove('show'), 140);
   }
@@ -1758,7 +1664,6 @@ import {
   }
   function openMenu(items: () => MenuItem[], from: HTMLElement, head?: () => string) {
     menuOpen = { items, head };
-    menuArmed = '';
     drawMenu();
     const r = from.getBoundingClientRect();
     const above = r.top > innerHeight / 2;
@@ -1775,40 +1680,22 @@ import {
     menuOpen ? closeMenu() : openMenu(items, from, head);
 
   const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
-  const commandItems = (fromPanel: boolean) => (): MenuItem[] => {
-    const n = allDrafts().length;
-    return [
-      ...(fromPanel
-        ? []
-        : ([
-            { act: 'pick', label: 'New comment', icon: 'comment' },
-            { act: 'panel', label: panel.open ? 'Close comments' : 'Open comments', icon: 'panel' },
-            'sep',
-          ] as MenuItem[])),
-      { act: 'copy-all', label: 'Copy all as Markdown', icon: 'copy' },
-      ...(n
-        ? ([
-            { act: 'copy-drafts', label: `Copy ${plural(n, 'draft')}`, icon: 'copy' },
-            { act: 'publish-all', label: `Publish ${plural(n, 'draft')}`, icon: 'publish' },
-            {
-              act: 'discard-drafts',
-              label:
-                menuArmed === 'discard-drafts'
-                  ? `Click again to discard ${plural(n, 'draft')}`
-                  : `Discard ${plural(n, 'draft')}`,
-              icon: 'trash',
-              armed: menuArmed === 'discard-drafts',
-            },
-          ] as MenuItem[])
-        : []),
-      'sep',
-      pinsHidden
-        ? { act: 'toggle-pins', label: 'Show pins', icon: 'eye' }
-        : { act: 'toggle-pins', label: 'Hide pins', icon: 'eyeOff' },
-      ...(fromPanel ? [] : ([{ act: 'min', label: 'Minimize', icon: 'minimize' }] as MenuItem[])),
-      { act: 'hide', label: 'Hide until Shift+C', icon: 'hide' },
-    ];
-  };
+  const commandItems = (fromPanel: boolean) => (): MenuItem[] => [
+    ...(fromPanel
+      ? []
+      : ([
+          { act: 'pick', label: 'New comment', icon: 'comment' },
+          { act: 'panel', label: panel.open ? 'Close comments' : 'Open comments', icon: 'panel' },
+          'sep',
+        ] as MenuItem[])),
+    { act: 'copy-all', label: 'Copy all as Markdown', icon: 'copy' },
+    'sep',
+    pinsHidden
+      ? { act: 'toggle-pins', label: 'Show pins', icon: 'eye' }
+      : { act: 'toggle-pins', label: 'Hide pins', icon: 'eyeOff' },
+    ...(fromPanel ? [] : ([{ act: 'min', label: 'Minimize', icon: 'minimize' }] as MenuItem[])),
+    { act: 'hide', label: 'Hide until Shift+C', icon: 'hide' },
+  ];
   const commandHead = () => menuHead(shown.sites.join(' + '), threads);
   const statusItems = (): MenuItem[] => {
     const counts = panelView(threads, panel, rankOf).filterCounts;
@@ -1990,28 +1877,10 @@ import {
     },
     'confirm-delete': (el) => {
       const t = threadById(idOf(el));
-      if (t?.kind === 'draft') discardDraft(t);
-      else if (t) void deleteThread(t);
+      if (t) void deleteThread(t);
     },
     reply: (el) => void sendReply(idOf(el)),
-    publish: (el) => {
-      const id = idOf(el);
-      void publishDraft(id).then((ok) => ok && toast('Published'));
-    },
-    'save-draft': (el) => {
-      if (saveDraftEdit(idOf(el))) {
-        toast('Draft saved');
-        render();
-      }
-    },
     'copy-all': () => void clip(`comments-${SITE}.md`, commentsMarkdown()),
-    'copy-drafts': () => void clip(`comment-drafts-${SITE}.md`, draftsMarkdown()),
-    'publish-all': () => void publishAll(),
-    'discard-drafts': () => {
-      for (const site of shown.sites) on({ site }).dropDrafts('all');
-      render();
-      toast('Drafts discarded');
-    },
     'toggle-pins': togglePins,
     'sel-comment': () => {
       if (bar.kind !== 'selection') return;
@@ -2052,7 +1921,6 @@ import {
       applyHidden();
     },
   };
-  const ARMED_IN_MENU = new Set(['discard-drafts']);
 
   root.addEventListener('click', (e) => {
     const el = (e.target as Element).closest<HTMLElement>('[data-act]');
@@ -2060,14 +1928,7 @@ import {
     const act = el.dataset.act!;
     const run = commands[act];
     if (!run) return;
-    if (el.closest('.menu')) {
-      if (ARMED_IN_MENU.has(act) && menuArmed !== act) {
-        menuArmed = act;
-        drawMenu();
-        return;
-      }
-      closeMenu();
-    } else if (act !== 'status-menu' && act !== 'more-menu') closeMenu();
+    if (el.closest('.menu') || (act !== 'status-menu' && act !== 'more-menu')) closeMenu();
     run(el);
   });
   // Pressing Comment or the quick bar must not collapse a selection made first.
@@ -2119,7 +1980,6 @@ import {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
       if (t.dataset.reply) void sendReply(t.dataset.reply);
-      else if (t.dataset.draft) commands['save-draft']!(t);
     }
     if (e.key === 'Escape' && !popThread) t.blur();
   });

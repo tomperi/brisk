@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { submitComment, type NewComment } from '../src/plugins/comments/compose';
 import { siteComments } from '../src/plugins/comments/site-comments';
-import type { Draft } from '../src/plugins/comments/threads';
 
 type Call = { url: string; method: string; headers: Record<string, string>; body: unknown };
 
 let calls: Call[];
 let store: Map<string, string>;
 let holdActions: Promise<void> | null;
+let failActions: boolean;
 /** Reads of `path` that answer `docs` once `until` settles, each taken by one read in order. */
 let holds: { path: string; until: Promise<void>; docs: unknown[] }[];
 let sockets: FakeSocket[];
@@ -44,6 +45,7 @@ beforeEach(() => {
   calls = [];
   store = new Map();
   holdActions = null;
+  failActions = false;
   holds = [];
   sockets = [];
   page = Object.assign(new EventTarget(), { visibilityState: 'visible' });
@@ -60,6 +62,7 @@ beforeEach(() => {
     calls.push({ url, method, headers: { ...(init.headers as Record<string, string>) }, body });
     if (method === 'POST') {
       if (holdActions) await holdActions;
+      if (failActions) return new Response('down', { status: 503 });
       return Response.json({ result: { id: 'c1', createdAt: '2026-11-11T00:00:00.000Z' } });
     }
     const held = holds.findIndex((h) => url.startsWith(h.path));
@@ -82,16 +85,6 @@ const open = (site: string) =>
     changed: () => {},
   });
 const settle = () => new Promise((r) => setTimeout(r, 0));
-const draft = (id: string): Draft => ({
-  id,
-  text: `draft ${id}`,
-  page: '/x.html',
-  selector: '',
-  label: 'p',
-  textSnippet: '',
-  html: '',
-  createdAt: '2026-11-11T00:00:00.000Z',
-});
 const posts = () => calls.filter((c) => c.method === 'POST');
 /** Holds the next read of `path` until the returned release runs. */
 const hold = (path: string, docs: unknown[]) => {
@@ -119,28 +112,66 @@ describe('siteComments', () => {
     expect(posts()[0]!.url).toBe('/api/plugins/comments/actions/reply');
     expect(posts()[0]!.body).toEqual({ args: { id: 't1', text: 'hi', site: 'inner' } });
   });
+});
 
-  it('keeps drafts per site across page loads', () => {
-    open('inner').saveDraft(draft('d1'));
-    expect(JSON.parse(store.get('brisk:comments:inner:drafts')!)).toEqual([draft('d1')]);
-    expect(open('inner').drafts()).toEqual([draft('d1')]);
-    expect(open('outer').drafts()).toEqual([]);
-  });
+describe('submitComment', () => {
+  const at: NewComment = {
+    page: '/pricing.html#/plans',
+    route: '#/plans',
+    anchor: {
+      kind: 'text',
+      selector: 'main > h1',
+      quote: { exact: 'Pro plan', prefix: 'The ', suffix: ' costs' },
+      point: { x: 0.25, y: 0.5 },
+    },
+    label: 'Heading “Pro plan”',
+    textSnippet: 'The Pro plan costs $10',
+    html: '<h1>The Pro plan costs $10</h1>',
+  };
+  const composer = (text: string) => ({ field: { value: text }, send: { disabled: false } });
+  const creates = () => posts().filter((c) => c.url.endsWith('/actions/create'));
 
-  it('publishes a draft once when publish is called again while the first is in flight', async () => {
+  it('posts one create with the anchor fields, however often it is submitted in flight', async () => {
     const s = open('inner');
-    s.saveDraft(draft('d1'));
+    const { field, send } = composer('  make it bigger ');
+    const post = (args: Record<string, string>) => s.act('create', args);
     let release!: () => void;
     holdActions = new Promise((r) => (release = r));
-    const first = s.publish('d1');
-    const second = s.publish('d1');
+    const first = submitComment(field, send, post, at);
+    const second = submitComment(field, send, post, at);
+    expect(send.disabled).toBe(true);
     release();
-    expect(await first).toEqual(await second);
-    const creates = posts().filter((c) => c.url.endsWith('/actions/create'));
-    expect(creates).toHaveLength(1);
-    expect(creates[0]!.body).toMatchObject({ args: { text: 'draft d1', site: 'inner' } });
-    expect(s.drafts()).toEqual([]);
-    expect(await s.publish('d1')).toBeNull();
+    expect([await first, await second]).toEqual(['posted', 'skipped']);
+    expect(creates()).toHaveLength(1);
+    expect(creates()[0]!.body).toEqual({
+      args: {
+        text: 'make it bigger',
+        page: '/pricing.html#/plans',
+        route: '#/plans',
+        selector: 'main > h1',
+        quote: 'Pro plan',
+        quotePrefix: 'The ',
+        quoteSuffix: ' costs',
+        point: '0.2500,0.5000',
+        label: 'Heading “Pro plan”',
+        textSnippet: 'The Pro plan costs $10',
+        html: '<h1>The Pro plan costs $10</h1>',
+        site: 'inner',
+      },
+    });
+  });
+
+  it('keeps the text and lets it be sent again when the post fails', async () => {
+    const s = open('inner');
+    const { field, send } = composer('make it bigger');
+    const post = (args: Record<string, string>) => s.act('create', args);
+    failActions = true;
+    expect(await submitComment(field, send, post, at)).toBe('failed');
+    expect(field.value).toBe('make it bigger');
+    expect(send.disabled).toBe(false);
+    failActions = false;
+    expect(await submitComment(field, send, post, at)).toBe('posted');
+    expect(creates()).toHaveLength(2);
   });
 });
 

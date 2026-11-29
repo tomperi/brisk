@@ -27,11 +27,10 @@ const opts: ThreadOpts = {
   lost: false,
   me: ME,
   surface: 'panel',
-  elsewhere: '',
   site: '',
 };
 const threadOf = (d: StoredDoc[], seen: Record<string, string> = {}) =>
-  buildThreads({ site: 's', drafts: [], docs: d, seen, me: ME })[0]!;
+  buildThreads({ site: 's', docs: d, seen, me: ME })[0]!;
 const text = (html: string) => html.replace(/<[^>]+>/g, '');
 
 describe('spotName', () => {
@@ -160,7 +159,6 @@ describe('panelHtml', () => {
   it('points to unread threads the active filter hides', () => {
     const threads = buildThreads({
       site: 's',
-      drafts: [],
       docs: [doc('open', 0), doc('done', 1, { resolved: true })],
       seen: { open: at(3) },
       me: ME,
@@ -172,7 +170,6 @@ describe('panelHtml', () => {
       {
         site: 's',
         picking: false,
-        drafts: 0,
         thread: () => opts,
       },
     );
@@ -180,56 +177,23 @@ describe('panelHtml', () => {
     expect(text(html)).toContain('1 unread in Resolved');
   });
 
-  const draft = (id: string, page = '/') => ({
-    id,
-    text: `draft ${id}`,
-    page,
-    label: 'p',
-    textSnippet: '',
-    html: '',
-    createdAt: at(9),
-  });
-  const render = (drafts: ReturnType<typeof draft>[], allDrafts = drafts.length) => {
-    const threads = buildThreads({
-      site: 's',
-      drafts,
-      docs: [doc('seen', 0)],
-      seen: { seen: at(5) },
-      me: ME,
-    });
+  it('keeps Copy all in the footer', () => {
     const state = { open: true, scope: 'page' as const, filter: 'unread' as const, expanded: null };
-    return panelHtml(
-      panelView(threads, state, (t) => (t.page === '/' ? 0 : -1)),
+    const html = panelHtml(
+      panelView([], state, () => 0),
       state,
       {
         site: 's',
         picking: false,
-        drafts: allDrafts,
         thread: () => opts,
       },
     );
-  };
-
-  it('lists my drafts first under Unread, with a footer to copy or publish them', () => {
-    const html = render([draft('d1'), draft('d2')]);
-    expect(text(html)).toContain('Your drafts2');
-    expect(html.indexOf('data-id="d1"')).toBeLessThan(html.indexOf('data-id="d2"'));
+    expect(html).toContain('data-act="copy-all"');
     expect(text(html)).toContain("You're all caught up");
-    expect(html).toContain('data-act="copy-all"');
-    expect(text(html)).toContain('2 drafts');
-    expect(html).toMatch(/class="btn sm pri\s*" data-act="publish-all"/);
-  });
-
-  it('keeps Copy all in the footer when there are no drafts', () => {
-    const html = render([]);
-    expect(html).toContain('data-act="copy-all"');
-    expect(html).not.toContain('data-act="publish-all"');
-    expect(text(html)).not.toContain('Your drafts');
   });
 
   it('heads each framed page on This page, and marks a thread from another site', () => {
-    const of = (site: string, docs: StoredDoc[]) =>
-      buildThreads({ site, drafts: [], docs, seen: {}, me: ME });
+    const of = (site: string, docs: StoredDoc[]) => buildThreads({ site, docs, seen: {}, me: ME });
     const threads = [
       ...of('s', [doc('top', 0), doc('tab', 1, { page: '/s/s/tab.html' })]),
       ...of('b', [doc('other', 2, { page: '/s/b/x.html?v=2' })]),
@@ -242,7 +206,6 @@ describe('panelHtml', () => {
       {
         site: 's',
         picking: false,
-        drafts: 0,
         thread: (t) => ({ ...opts, site: t.site === 's' ? '' : t.site }),
       },
     );
@@ -255,7 +218,6 @@ describe('panelHtml', () => {
   it('names a framed page by its file and hash route', () => {
     const threads = buildThreads({
       site: 's',
-      drafts: [],
       docs: [doc('top', 0), doc('a', 1, { page: '/s/s/app.html?v=2#/campaigns' })],
       seen: {},
       me: ME,
@@ -264,7 +226,7 @@ describe('panelHtml', () => {
     const html = panelHtml(
       panelView(threads, state, (t) => (t.page === '/' ? 0 : 1)),
       state,
-      { site: 's', picking: false, drafts: 0, thread: () => opts },
+      { site: 's', picking: false, thread: () => opts },
     );
     const heads = [...html.matchAll(/<div class="grp">.*?<span>(.*?)<\/span>/g)].map((m) => m[1]);
     expect(heads).toEqual(['This page', 'app.html?v=2#/campaigns']);
@@ -278,7 +240,6 @@ describe('panelHtml', () => {
       {
         site: 's',
         picking: false,
-        drafts: 0,
         thread: () => opts,
       },
     );
@@ -288,35 +249,13 @@ describe('panelHtml', () => {
 });
 
 describe('menuHead', () => {
-  const draft = (id: string) => ({
-    id,
-    text: `draft ${id}`,
-    page: '/',
-    label: 'p',
-    textSnippet: '',
-    html: '',
-    createdAt: at(9),
-  });
-
-  it('counts drafts as drafts, never as open threads', () => {
+  it('counts the threads that are open and unread', () => {
     const threads = buildThreads({
       site: 's',
-      drafts: [draft('d1'), draft('d2')],
-      docs: [],
-      seen: {},
-      me: ME,
-    });
-    expect(menuHead('s', threads)).toBe('s · 0 open · 0 unread · 2 drafts');
-  });
-
-  it('counts the published threads that are open and unread', () => {
-    const threads = buildThreads({
-      site: 's',
-      drafts: [draft('d1')],
       docs: [doc('a', 0), doc('b', 1), doc('c', 2, { resolved: true })],
       seen: { b: at(5) },
       me: ME,
     });
-    expect(menuHead('s', threads)).toBe('s · 2 open · 2 unread · 1 draft');
+    expect(menuHead('s', threads)).toBe('s · 2 open · 2 unread');
   });
 });

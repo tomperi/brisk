@@ -1,8 +1,7 @@
-import { anchorFields, anchorOfRecord } from './anchor';
 import { seenDocId } from './inbox';
 import { isAgentId } from './mentions';
 import { roomSocket, type RoomEvent } from './room-socket';
-import { buildThreads, type Draft, type StoredDoc, type Thread } from './threads';
+import { buildThreads, type StoredDoc, type Thread } from './threads';
 
 export type Action = 'create' | 'reply' | 'react' | 'delete' | 'resolve' | 'reopen';
 
@@ -12,20 +11,15 @@ export const storageKey = (site: string, k: string): string => `brisk:comments:$
 export type Me = { email: string; name: string };
 
 /** One site's comments as this browser holds them: the only reader and writer
- *  of that site's published list, read state, drafts and realtime feed. */
+ *  of that site's comment list, read state and realtime feed. */
 export interface SiteComments {
   readonly site: string;
-  /** Settles when the first read of the published list ends, ok or not. */
+  /** Settles when the first read of the comment list ends, ok or not. */
   readonly loaded: Promise<void>;
-  /** Drafts and published threads, numbered within this site. */
+  /** The threads, numbered within this site. */
   threads(): Thread[];
-  drafts(): readonly Draft[];
   /** Without realtime, re-reads the list after the write so it shows. */
   act(name: Action, args: Record<string, string>): Promise<StoredDoc>;
-  saveDraft(d: Draft): void;
-  dropDrafts(ids: readonly string[] | 'all'): void;
-  /** Publishes a draft and drops it; null when no such draft is left. */
-  publish(draftId: string): Promise<StoredDoc | null>;
   /** Shows the stamp at once and rolls it back if the write fails. '' = unread. */
   markSeen(threadId: string, stamp: string): Promise<void>;
   refresh(): Promise<void>;
@@ -68,26 +62,15 @@ function mirror<T>(empty: T, step: (v: T, e: RoomEvent) => T) {
   };
 }
 
-/** `changed` fires when server data or a read-state write lands; draft edits
- *  are the caller's own, so it renders after them itself. */
+/** `changed` fires when server data or a read-state write lands. */
 export function siteComments(
   site: string,
   ctx: { me: Promise<Me | null>; changed: () => void; created?: (d: StoredDoc) => void },
 ): SiteComments {
   const headers = { 'x-brisk-site': site };
-  const draftsKey = storageKey(site, 'drafts');
-  let drafts: Draft[] = (() => {
-    try {
-      return JSON.parse(localStorage.getItem(draftsKey) || '[]') as Draft[];
-    } catch {
-      return [];
-    }
-  })();
-  const saveDrafts = () => localStorage.setItem(draftsKey, JSON.stringify(drafts));
-
   let me: Me = { email: '', name: '' };
   const myDocId = () => seenDocId(me.email);
-  const published = mirror<StoredDoc[]>([], (list, e) =>
+  const stored = mirror<StoredDoc[]>([], (list, e) =>
     e.event === 'delete'
       ? list.filter((p) => p.id !== e.id)
       : e.event === 'update'
@@ -108,13 +91,12 @@ export function siteComments(
     return next;
   });
   const mirrors: Record<string, { apply(e: RoomEvent): void } | undefined> = {
-    [COLLECTION]: published,
+    [COLLECTION]: stored,
     [SEEN]: serverSeen,
     [AGENT]: beats,
   };
   const pendingSeen = new Map<string, string>();
   let seenReady = false;
-  const publishing = new Map<string, Promise<StoredDoc | null>>();
   /** A list, not `GET /:agent`: with no session ever started there is no doc. */
   const readBeat = async () => {
     await beats.read(async () => {
@@ -127,7 +109,7 @@ export function siteComments(
   };
 
   const readComments = async () => {
-    await published.read(async () => {
+    await stored.read(async () => {
       const res = await fetch(`/api/db/${COLLECTION}?limit=500&sort=-created`, { headers });
       if (!res.ok) return undefined;
       return ((await res.json()) as { docs: StoredDoc[] }).docs;
@@ -208,44 +190,11 @@ export function siteComments(
     loaded,
     threads() {
       const seen = { ...serverSeen.get(), ...Object.fromEntries(pendingSeen) };
-      const out = buildThreads({ site, drafts, docs: published.get(), seen, me: me.email });
+      const out = buildThreads({ site, docs: stored.get(), seen, me: me.email });
       if (!seenReady) for (const t of out) t.unread = false;
       return out;
     },
-    drafts: () => drafts,
     act,
-    saveDraft(d) {
-      const i = drafts.findIndex((x) => x.id === d.id);
-      drafts = i < 0 ? [...drafts, d] : drafts.map((x, j) => (j === i ? d : x));
-      saveDrafts();
-    },
-    dropDrafts(ids) {
-      drafts = ids === 'all' ? [] : drafts.filter((d) => !ids.includes(d.id));
-      saveDrafts();
-    },
-    publish(draftId) {
-      const inFlight = publishing.get(draftId);
-      if (inFlight) return inFlight;
-      const d = drafts.find((x) => x.id === draftId);
-      if (!d) return Promise.resolve(null);
-      const p = act('create', {
-        text: d.text,
-        page: d.page,
-        ...(d.route !== undefined ? { route: d.route } : {}),
-        ...anchorFields(anchorOfRecord(d)),
-        label: d.label,
-        textSnippet: d.textSnippet,
-        html: d.html,
-      })
-        .then((doc) => {
-          drafts = drafts.filter((x) => x.id !== draftId);
-          saveDrafts();
-          return doc;
-        })
-        .finally(() => publishing.delete(draftId));
-      publishing.set(draftId, p);
-      return p;
-    },
     async markSeen(threadId, stamp) {
       if (!seenReady || pendingSeen.get(threadId) === stamp) return;
       pendingSeen.set(threadId, stamp);

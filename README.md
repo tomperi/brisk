@@ -424,12 +424,9 @@ Sites opt in via `brisk.json`; each plugin is `mandatory`, on-by-`default`, or
 element, leave a note. Select text first and the comment quotes those exact
 words — highlighted on the page, found again after a redeploy (when the words
 are gone it falls back to the element and says so); a plain click pins the
-comment where you clicked. Comments start as **local drafts** (localStorage — copy
-them as markdown to hand an agent, zero server writes; note drafts are local to
-the browser, not private — on a path-mode instance every site shares one
-origin's storage), and you **publish** when you want to share. Published
-comments are teammate-visible and update live on every site (a reply, an
-agent's included, shows without a reload), with a best-effort,
+comment where you clicked. A comment posts when you submit it: teammates and
+any agent you tag see it at once, and comments update live on every site (a
+reply, an agent's included, shows without a reload), with a best-effort,
 append-only audit trail, and they're reachable from the CLI so an agent can
 close the loop:
 

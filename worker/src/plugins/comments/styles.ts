@@ -146,7 +146,6 @@ textarea::placeholder { color: var(--fg-muted); }
 @keyframes pin-in { from { opacity: 0; transform: scale(0.8); } }
 .pin:hover { transform: scale(1.08); }
 .pin.read { background: var(--bg); color: var(--fg-1); border: 1px solid var(--line-strong); line-height: 20px; }
-.pin.draft { background: var(--bg); color: var(--fg-muted); border: 1px dashed var(--fg-faint); line-height: 20px; }
 .pin.resolved { background: var(--bg-muted); color: var(--fg-muted); border: 1px solid var(--line); line-height: 20px; }
 .pin.deleted { background: var(--bg-muted); color: var(--fg-faint); border: 1px solid var(--line); line-height: 20px; text-decoration: line-through; }
 .pin.detached { opacity: 0.7; }
@@ -169,7 +168,6 @@ textarea::placeholder { color: var(--fg-muted); }
   width: 24px; height: 24px; border-radius: 12px; flex: none; text-align: center;
   font: 600 10px/24px var(--font); color: oklch(100% 0 0); background: oklch(var(--av-l) 0.1 var(--h, 262));
 }
-.av.draft { background: var(--bg); color: var(--fg-muted); border: 1px dashed var(--fg-faint); line-height: 22px; }
 .av.agent { display: grid; place-items: center; background: var(--fg); color: var(--bg); }
 .av.agent .i, .av.agent .logo { width: 14px; height: 14px; }
 .av { position: relative; overflow: hidden; }
@@ -220,8 +218,7 @@ textarea::placeholder { color: var(--fg-muted); }
 .rp { margin-top: 12px; }
 .rp .tx { margin-top: 2px; padding-left: 32px; }
 .new { font-size: 11px; font-weight: 600; color: var(--accent-ink); background: var(--accent-tint); border-radius: 4px; padding: 0 6px; line-height: 18px; }
-.tag { font-size: 11px; font-weight: 500; color: var(--fg-2); border: 1px dashed var(--fg-faint); border-radius: 4px; padding: 0 6px; line-height: 16px; white-space: nowrap; }
-.tag.st { border-style: solid; border-color: var(--line); background: var(--bg-muted); }
+.tag { font-size: 11px; font-weight: 500; color: var(--fg-2); border: 1px solid var(--line); background: var(--bg-muted); border-radius: 4px; padding: 0 6px; line-height: 16px; white-space: nowrap; }
 .inp {
   margin: 12px 0 0 32px; display: flex; align-items: flex-end; gap: 4px; padding: 3px 3px 3px 11px;
   background: var(--bg); border: 1px solid var(--line-strong); border-radius: 8px;
@@ -308,7 +305,6 @@ textarea::placeholder { color: var(--fg-muted); }
   display: flex; align-items: center; gap: 6px; padding: 10px 20px 10px 10px; flex: none;
   border-top: 1px solid var(--line); background: var(--bg);
 }
-.ft-n { margin-left: auto; padding-right: 2px; font-size: 12px; color: var(--fg-muted); white-space: nowrap; }
 .empty { padding: 56px 32px; text-align: center; color: var(--fg-muted); font-size: 12px; }
 .empty .i { width: 20px; height: 20px; }
 .empty .ring { width: 40px; height: 40px; border-radius: 20px; background: var(--bg-muted); display: grid; place-items: center; margin: 0 auto 12px; color: var(--fg-muted); }
@@ -333,7 +329,6 @@ textarea::placeholder { color: var(--fg-muted); }
 .field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-tint); }
 .field textarea { min-height: 60px; max-height: 180px; display: block; overflow-y: auto; }
 .bar { display: flex; gap: 6px; justify-content: flex-end; align-items: center; margin-top: 10px; }
-.bar .note { margin-right: auto; font-size: 12px; color: var(--fg-muted); }
 .mpick {
   position: fixed; display: none; z-index: 7; padding: 4px; pointer-events: auto; max-height: 280px; overflow-y: auto;
   background: var(--bg); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow-pop);
@@ -411,7 +406,6 @@ textarea::placeholder { color: var(--fg-muted); }
 .mi:hover { background: var(--bg-muted); color: var(--fg); }
 .mi .k { margin-left: auto; color: var(--fg-muted); font-size: 12px; }
 .mi.on { color: var(--accent-ink); }
-.mi.armed, .mi.armed:hover { color: var(--danger); background: var(--danger-soft); }
 .msep { height: 1px; background: var(--line); margin: 4px 0; }
 
 .toast {

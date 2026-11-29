@@ -233,11 +233,9 @@ room.leave();</code></pre>
       </p>
       <pre><code>{ "name": "my-site", "plugins": { "comments": false } }</code></pre>
       <p>
-        <strong>Comments</strong> (on by default) lets teammates leave feedback on any element.
-        Notes start as local drafts (copy them as markdown for an agent — drafts sit in the
-        browser's localStorage, which path-mode sites share, so local ≠ private); publish to share
-        with realtime + a best-effort audit trail. Drive it from the terminal — the same verbs an
-        agent uses:
+        <strong>Comments</strong> (on by default) lets teammates leave feedback on any element. A
+        note posts when you submit it and shows to teammates live, with a best-effort audit trail.
+        Drive it from the terminal — the same verbs an agent uses:
       </p>
       <pre><code>brisk plugin comments list   my-site        # open feedback, as a table
 brisk plugin comments export my-site        # markdown an agent can act on

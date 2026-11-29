@@ -162,7 +162,7 @@ A near-achromatic cool-gray UI with a single saturated blue that always means "t
 
 ### Primary
 
-- **Brisk Blue** (`brisk-blue`): the unread signal (unread dots, unread pins, count badges, the toolbar bubble when there is unread), the primary action (Comment button, send, Publish), focus rings and input focus borders, and the quote highlight. Its soft/tint/line/ink derivatives carry selected states (active chip, `.on` icon buttons, "new" tags, the open thread's wash).
+- **Brisk Blue** (`brisk-blue`): the unread signal (unread dots, unread pins, count badges, the toolbar bubble when there is unread), the primary action (Comment button, send), focus rings and input focus borders, and the quote highlight. Its soft/tint/line/ink derivatives carry selected states (active chip, `.on` icon buttons, "new" tags, the open thread's wash).
 
 ### Neutral
 
@@ -200,7 +200,7 @@ A near-achromatic cool-gray UI with a single saturated blue that always means "t
 
 The panel is a fixed right column (400px, `min(400px, 100vw)`). At ≥900px it docks: the widget sets `margin-right: 400px !important` on `<html>` (restoring any prior inline value on close) so the page reflows beside it; below 900px it overlays. Toast and positioning math respect the docked width.
 
-Panel stack, top to bottom: 52px header (title, site tag, More, close) → action row (Comment, On this page for a whole-page comment; a hint while picking) → 40px scope tabs with counts → filter row (Unread / Open chips, Resolved menu at the right) → scrolling list with 32px sticky group headers → footer bar. The list opens with a "Your drafts" group (every draft in scope, whatever the filter; a draft on another page names its page) and then the published threads the filter lists, under a header named after the filter on This page. When framed pages on screen have comments of their own, each gets a header after This page, named after its file (and its site, when that differs from the page's). The footer always has a ghost "Copy all" (Markdown for an agent); with drafts it adds "N drafts", a ghost Copy, and a primary Publish all at the right edge. Rows pad 14px 20px; thread body, quote, input and actions indent 32px to align under the name past the 24px avatar. Popovers are 360px wide, max 520px tall. The floating toolbar sits 16px from the bottom-right and collapses into a 42px round bubble.
+Panel stack, top to bottom: 52px header (title, site tag, More, close) → action row (Comment, On this page for a whole-page comment; a hint while picking) → 40px scope tabs with counts → filter row (Unread / Open chips, Resolved menu at the right) → scrolling list with 32px sticky group headers → footer bar. The list shows the threads the filter lists. When framed pages on screen have comments of their own, each gets a header after This page, named after its file (and its site, when that differs from the page's). The footer has a ghost "Copy all" (Markdown for an agent). Rows pad 14px 20px; thread body, quote, input and actions indent 32px to align under the name past the 24px avatar. Popovers are 360px wide, max 520px tall. The floating toolbar sits 16px from the bottom-right and collapses into a 42px round bubble.
 
 Under `pointer: coarse` every control becomes a 40px target (buttons, chips, status, menu items, icon buttons, send); chips round to 20px. Hover-only row tools are gated by `hover: hover`.
 
@@ -221,7 +221,7 @@ Flat inside the panel: hairlines and tonal steps separate rows. Soft, ambient sh
 
 ## Shapes
 
-Small, consistent radii: 6px on controls, 8px on popovers, menus, inputs and toast, 10px on the toolbar, pills for chips and counts, circles for avatars and the bubble. Quote highlights round 2px; tags and the site label 4px. The pin is a 22px teardrop (`11px 11px 11px 3px`) whose sharp bottom-left corner sits on the commented spot. Dashed borders mean "draft / not published" (draft pins, draft avatars, the Draft tag).
+Small, consistent radii: 6px on controls, 8px on popovers, menus, inputs and toast, 10px on the toolbar, pills for chips and counts, circles for avatars and the bubble. Quote highlights round 2px; tags and the site label 4px. The pin is a 22px teardrop (`11px 11px 11px 3px`) whose sharp bottom-left corner sits on the commented spot.
 
 ## Components
 
@@ -246,7 +246,7 @@ Small, consistent radii: 6px on controls, 8px on popovers, menus, inputs and toa
 
 ### Thread row
 
-Avatar, name (600 unread / 500 read), time, `#n` thread number (matches its pin; one sequence per site, published threads first by creation, drafts after them; a thread stored on another site than the page's, through a frame, reads `billing #3`), 8px unread dot. Quote as a highlighted snippet (soft blue fill, 2px blue underline) or a target-icon spot line for element comments. Text clamps to 3 lines closed. Open: expands in place with replies, input, and Resolve / Mark unread / Delete.
+Avatar, name (600 unread / 500 read), time, `#n` thread number (matches its pin; one sequence per site, by creation; a thread stored on another site than the page's, through a frame, reads `billing #3`), 8px unread dot. Quote as a highlighted snippet (soft blue fill, 2px blue underline) or a target-icon spot line for element comments. Text clamps to 3 lines closed. Open: expands in place with replies, input, and Resolve / Mark unread / Delete.
 
 ### Reactions
 
@@ -262,11 +262,11 @@ A reaction on a comment or reply is a 24px pill chip under its text: the emoji a
 
 ### Pins
 
-22px teardrops numbered in micro type; a reaction thread's pin shows its emoji instead (its number stays in the tooltip and label). Unread: solid blue. Read: surface with strong hairline. Draft: dashed. Resolved/deleted: muted (deleted strikes through). Selected: 4px blue ring. Whole-page pins, and pins whose element is gone, stack down from the top-left corner 28px apart. Enter with a 220ms scale-in; flash twice to locate.
+22px teardrops numbered in micro type; a reaction thread's pin shows its emoji instead (its number stays in the tooltip and label). Unread: solid blue. Read: surface with strong hairline. Resolved/deleted: muted (deleted strikes through). Selected: 4px blue ring. Whole-page pins, and pins whose element is gone, stack down from the top-left corner 28px apart. Enter with a 220ms scale-in; flash twice to locate.
 
 ### Floating layers
 
-Popover, menu (232px min, 32px items, `armed` destructive item turns red), toolbar, inverted toast and tooltip (ink fill, surface text, 400ms delay). The quick bar is a toolbar-styled pill (10px radius, 4px padding, pop shadow). Selecting page text shows it 8px above the selection's last line, centered on its end, with two icon buttons, Add comment and Add reaction, tooltips below; under `pointer: coarse` it sits 12px below the selection, clear of the OS callout. Add reaction swaps the buttons for the row of eight 32px emoji buttons in place. The same row opens under a thread's Add reaction button. Esc, a click elsewhere, or scrolling the words off screen closes it; it never takes focus or the selection, so copy still works. All enter with opacity + `scale(0.97)` on `cubic-bezier(0.23, 1, 0.32, 1)` in 120–240ms; reduced motion removes all transitions.
+Popover, menu (232px min, 32px items), toolbar, inverted toast and tooltip (ink fill, surface text, 400ms delay). The quick bar is a toolbar-styled pill (10px radius, 4px padding, pop shadow). Selecting page text shows it 8px above the selection's last line, centered on its end, with two icon buttons, Add comment and Add reaction, tooltips below; under `pointer: coarse` it sits 12px below the selection, clear of the OS callout. Add reaction swaps the buttons for the row of eight 32px emoji buttons in place. The same row opens under a thread's Add reaction button. Esc, a click elsewhere, or scrolling the words off screen closes it; it never takes focus or the selection, so copy still works. All enter with opacity + `scale(0.97)` on `cubic-bezier(0.23, 1, 0.32, 1)` in 120–240ms; reduced motion removes all transitions.
 
 ### Icons
 
