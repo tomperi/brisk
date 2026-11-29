@@ -282,6 +282,17 @@ describe('siteComments live socket', () => {
     expect(s.beats().get('claude')).toEqual(beat);
   });
 
+  it('re-reads the list when the site comes back on screen, not when first shown', async () => {
+    const s = open('inner');
+    await s.loaded;
+    calls = [];
+    s.watch(true);
+    expect(listReads()).toHaveLength(0);
+    s.watch(false);
+    s.watch(true);
+    expect(listReads()).toHaveLength(1);
+  });
+
   it('dials again when the tab becomes visible after it stopped', async () => {
     await failThreeDials();
     page.visibilityState = 'hidden';

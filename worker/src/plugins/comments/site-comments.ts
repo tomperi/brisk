@@ -29,7 +29,8 @@ export interface SiteComments {
   /** Shows the stamp at once and rolls it back if the write fails. '' = unread. */
   markSeen(threadId: string, stamp: string): Promise<void>;
   refresh(): Promise<void>;
-  /** On screen: keep this site's socket open, re-reading on each open. Off: close it. */
+  /** On screen: keep this site's socket open, re-reading on each open and on each
+   *  return to the screen. Off: close it. */
   watch(on: boolean): void;
   /** Whether the socket is open. */
   live(): boolean;
@@ -181,11 +182,12 @@ export function siteComments(
     await Promise.all([readComments(), readSeen()]);
   };
   const warnBeat = (err: unknown) => console.warn('[comments] agent status unavailable:', err);
+  const reload = () => {
+    void refresh();
+    readBeat().catch(warnBeat);
+  };
   const socket = roomSocket(site, [COLLECTION, SEEN, AGENT], {
-    opened: () => {
-      void refresh();
-      readBeat().catch(warnBeat);
-    },
+    opened: reload,
     event(e) {
       const m = mirrors[e.collection];
       if (!m) return;
@@ -194,6 +196,7 @@ export function siteComments(
       if (e.collection === COLLECTION && e.event === 'create') ctx.created?.(e.doc);
     },
   });
+  let watching: boolean | 'never' = 'never';
   const loaded = readComments().catch((err: unknown) =>
     console.warn('[comments] comments unavailable:', err),
   );
@@ -259,7 +262,11 @@ export function siteComments(
       }
     },
     refresh,
-    watch: (on) => socket.want(on),
+    watch(on) {
+      if (on && watching === false) reload();
+      watching = on;
+      socket.want(on);
+    },
     live: () => socket.open(),
     beats: () => beats.get(),
     readBeat,
