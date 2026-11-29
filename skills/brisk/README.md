@@ -33,6 +33,13 @@ with the skill itself and the rest of the docs, at `/llms.txt`.
 agent at the file directly: reference `SKILL.md` from your project's `AGENTS.md`
 (e.g. "For Brisk work, follow `./brisk/SKILL.md`"), or drop `SKILL.md` where
 Codex already reads project docs. Same content, no second copy to maintain.
+The same goes for OpenCode, Gemini CLI, Cursor and Copilot.
+
+**Comment tags** — once installed, any of these agents can answer the comments
+that tag it on a site: ask it to "listen for @codex on my-site" (with its own
+handle), and it runs the background loop in `SKILL.md`
+(`brisk plugin comments listen <site> <agent>`) until 30 idle minutes pass or
+you stop it.
 
 ## Contents
 

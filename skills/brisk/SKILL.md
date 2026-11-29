@@ -1,6 +1,6 @@
 ---
 name: brisk
-description: Use when creating, deploying, or iterating on a Brisk app or site. Brisk is drop-a-folder hosting with zero-config browser APIs (db, identity, ai, files, channels). Triggers on "build a brisk app/site", "deploy to brisk", "make me a … site" on a Brisk instance, on labelling sites or finding them by label, and on acting on comments left on a Brisk site.
+description: Use when creating, deploying, or iterating on a Brisk app or site. Brisk is drop-a-folder hosting with zero-config browser APIs (db, identity, ai, files, channels). Triggers on "build a brisk app/site", "deploy to brisk", "make me a … site" on a Brisk instance, on labelling sites or finding them by label, on acting on comments left on a Brisk site, and on listening for agent tags in a site's comments (@claude, @codex, @opencode, @gemini, @cursor, @copilot, @agent).
 ---
 
 # Building and deploying Brisk apps
