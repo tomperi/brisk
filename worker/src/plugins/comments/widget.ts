@@ -880,6 +880,8 @@ import {
     requestAnimationFrame(() => pop.classList.add('in'));
   }
   function closePop() {
+    // A composer whose post is in flight stays open until the post settles.
+    if (pop.querySelector('[data-cancel]:disabled')) return;
     if (pick && pop.contains(pick.ta)) closePicker();
     const wasShowing = pop.classList.contains('show');
     pop.classList.remove('in');
@@ -943,7 +945,8 @@ import {
     }
     const ta = pop.querySelector('textarea')!;
     ta.focus();
-    pop.querySelector<HTMLElement>('[data-cancel]')!.onclick = closePop;
+    const cancel = pop.querySelector<HTMLButtonElement>('[data-cancel]')!;
+    cancel.onclick = closePop;
     const send = pop.querySelector<HTMLButtonElement>('[data-post]')!;
     const at: NewComment = {
       page: home.page,
@@ -953,13 +956,15 @@ import {
     };
     send.onclick = async () => {
       if (!ta.value.trim()) return ta.focus();
-      const sent = await submitComment(ta, send, (args) => on(home).act('create', args), at);
-      const open = pop.contains(ta) && pop.classList.contains('in');
-      if (sent === 'failed')
-        return toast(open ? 'Comment not posted. Your text is still here.' : 'Comment not posted');
+      const sent = await submitComment(
+        ta,
+        { send, cancel },
+        (args) => on(home).act('create', args),
+        at,
+      );
+      if (sent === 'failed') return toast('Comment not posted. Your text is still here.');
       if (sent === 'skipped') return;
       render();
-      if (!open) return;
       closePop();
       if (after === 'done') return toast('Comment posted');
       toast('Comment posted. Click the next spot, or Esc to stop.');

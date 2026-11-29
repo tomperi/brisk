@@ -21,22 +21,25 @@ export const createArgs = (text: string, c: NewComment): Record<string, string> 
   html: c.html,
 });
 
-/** Posts the text in `field` once: `send` stays disabled while the post is in flight.
- *  On failure `send` comes back and the text stays. 'skipped': empty, or already posting. */
+/** Posts the text in `field` once. While the post is in flight `send` and `cancel` are
+ *  disabled: no double post, no closing. Then `cancel` comes back; on failure `send` too, and
+ *  the text stays. 'skipped': empty, or already posting. */
 export async function submitComment(
   field: { value: string },
-  send: { disabled: boolean },
+  { send, cancel }: { send: { disabled: boolean }; cancel: { disabled: boolean } },
   post: (args: Record<string, string>) => Promise<unknown>,
   at: NewComment,
 ): Promise<'posted' | 'failed' | 'skipped'> {
   const text = field.value.trim();
   if (!text || send.disabled) return 'skipped';
-  send.disabled = true;
+  send.disabled = cancel.disabled = true;
   try {
     await post(createArgs(text, at));
     return 'posted';
   } catch {
     send.disabled = false;
     return 'failed';
+  } finally {
+    cancel.disabled = false;
   }
 }

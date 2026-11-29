@@ -128,18 +128,21 @@ describe('submitComment', () => {
     textSnippet: 'The Pro plan costs $10',
     html: '<h1>The Pro plan costs $10</h1>',
   };
-  const composer = (text: string) => ({ field: { value: text }, send: { disabled: false } });
+  const composer = (text: string) => ({
+    field: { value: text },
+    bar: { send: { disabled: false }, cancel: { disabled: false } },
+  });
   const creates = () => posts().filter((c) => c.url.endsWith('/actions/create'));
 
   it('posts one create with the anchor fields, however often it is submitted in flight', async () => {
     const s = open('inner');
-    const { field, send } = composer('  make it bigger ');
+    const { field, bar } = composer('  make it bigger ');
     const post = (args: Record<string, string>) => s.act('create', args);
     let release!: () => void;
     holdActions = new Promise((r) => (release = r));
-    const first = submitComment(field, send, post, at);
-    const second = submitComment(field, send, post, at);
-    expect(send.disabled).toBe(true);
+    const first = submitComment(field, bar, post, at);
+    const second = submitComment(field, bar, post, at);
+    expect(bar.send.disabled).toBe(true);
     release();
     expect([await first, await second]).toEqual(['posted', 'skipped']);
     expect(creates()).toHaveLength(1);
@@ -163,15 +166,31 @@ describe('submitComment', () => {
 
   it('keeps the text and lets it be sent again when the post fails', async () => {
     const s = open('inner');
-    const { field, send } = composer('make it bigger');
+    const { field, bar } = composer('make it bigger');
     const post = (args: Record<string, string>) => s.act('create', args);
     failActions = true;
-    expect(await submitComment(field, send, post, at)).toBe('failed');
+    expect(await submitComment(field, bar, post, at)).toBe('failed');
     expect(field.value).toBe('make it bigger');
-    expect(send.disabled).toBe(false);
+    expect(bar.send.disabled).toBe(false);
     failActions = false;
-    expect(await submitComment(field, send, post, at)).toBe('posted');
+    expect(await submitComment(field, bar, post, at)).toBe('posted');
     expect(creates()).toHaveLength(2);
+  });
+
+  it('cannot be cancelled while the post is in flight, and can once it settles', async () => {
+    const s = open('inner');
+    const post = (args: Record<string, string>) => s.act('create', args);
+    for (const fail of [false, true]) {
+      const { field, bar } = composer('make it bigger');
+      failActions = fail;
+      let release!: () => void;
+      holdActions = new Promise((r) => (release = r));
+      const sent = submitComment(field, bar, post, at);
+      expect(bar.cancel.disabled).toBe(true);
+      release();
+      expect(await sent).toBe(fail ? 'failed' : 'posted');
+      expect(bar.cancel.disabled).toBe(false);
+    }
   });
 });
 
