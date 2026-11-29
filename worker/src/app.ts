@@ -36,6 +36,7 @@ import type { DbEvent, Platform } from './platform/types';
 import { PLUGINS } from './plugins';
 import { resolveEnabled, withMandatory } from './plugins/resolve';
 import { registerPluginRoutes } from './plugins/routes';
+import { recordUser, searchUsers, UserSearchError } from './users';
 import { injectWidgets } from './plugins/inject';
 import { PLUGIN_COLLECTION_PREFIX, type Plugin } from './plugins/types';
 
@@ -196,9 +197,34 @@ export function createApp(
 
   app.use('*', auth());
 
+  app.use('*', async (c, next) => {
+    c.var.platform.waitUntil(
+      recordUser(c.var.platform.db, c.var.user).catch((err: unknown) =>
+        console.error('[brisk] could not record user (is migration 0006 applied?):', err),
+      ),
+    );
+    return next();
+  });
+
   // ---- identity ----------------------------------------------------------
 
   app.get('/api/me', (c) => c.json(c.var.user));
+
+  app.get('/api/users', async (c) => {
+    const limit = c.req.query('limit');
+    try {
+      return c.json(
+        await searchUsers(c.var.platform.db, {
+          q: c.req.query('q'),
+          cursor: c.req.query('cursor'),
+          limit: limit === undefined ? undefined : Number(limit),
+        }),
+      );
+    } catch (err) {
+      if (err instanceof UserSearchError) return c.json({ error: err.message }, 400);
+      throw err;
+    }
+  });
 
   // Behind the auth gate on purpose: `brisk login` needs the user resolved.
   // GET confirms (consent page for browser sessions); POST mints the token.

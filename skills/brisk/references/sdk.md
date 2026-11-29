@@ -33,6 +33,8 @@ The same collections from a terminal or a job, for the site in `--site`:
 
 ```js
 const user = await brisk.me(); // { email, name, picture? }
+const { users, next } = await brisk.users({ q: 'ana' }); // a page of people who signed in, best match first
+// users: [{ email, name, picture?, lastSeen, handle }]; pass next as { cursor } for more
 ```
 
 ## AI — server holds the keys

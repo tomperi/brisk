@@ -242,6 +242,22 @@ export function me(): Promise<User> {
   return cachedMe;
 }
 
+export type Member = User & { lastSeen: string; handle: string };
+
+/** One page of the people who have signed in. With `q`: best match first
+ *  (exact, then prefix, then fuzzy); without: by name. Pass `next` back as
+ *  `cursor` for the page after; it is null on the last page. */
+export function users(
+  opts: { q?: string; cursor?: string; limit?: number } = {},
+): Promise<{ users: Member[]; next: string | null }> {
+  const params = new URLSearchParams();
+  if (opts.q) params.set('q', opts.q);
+  if (opts.cursor) params.set('cursor', opts.cursor);
+  if (opts.limit) params.set('limit', String(opts.limit));
+  const query = params.toString();
+  return api<{ users: Member[]; next: string | null }>(`/api/users${query ? `?${query}` : ''}`);
+}
+
 // ---- channels -----------------------------------------------------------------
 
 /**

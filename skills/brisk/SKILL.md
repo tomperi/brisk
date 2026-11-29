@@ -1,6 +1,6 @@
 ---
 name: brisk
-description: Use when creating, deploying, or iterating on a Brisk app or site. Brisk is drop-a-folder hosting with zero-config browser APIs (db, identity, ai, files, channels). Triggers on "build a brisk app/site", "deploy to brisk", "make me a … site" on a Brisk instance, on labelling sites or finding them by label, and on acting on comments left on a Brisk site.
+description: Use when creating, deploying, or iterating on a Brisk app or site. Brisk is drop-a-folder hosting with zero-config browser APIs (db, identity, ai, files, channels). Triggers on "build a brisk app/site", "deploy to brisk", "make me a … site" on a Brisk instance, on labelling sites or finding them by label, on acting on comments left on a Brisk site, and on listening for agent tags in a site's comments (@claude, @codex, @opencode, @gemini, @cursor, @copilot, @agent).
 ---
 
 # Building and deploying Brisk apps
@@ -226,6 +226,47 @@ entry is an emoji left on the quoted words themselves, with no text. Treat a
 
 Only published comments reach the server; a teammate's unpublished drafts stay
 in their browser, so an empty export means nothing was published yet.
+
+### Tags: @teammate and @agents
+
+`@handle` in a comment or reply tags a teammate: the short email name when it
+is unique (`@ana`), else the full email (`@ana@other.co`). Tagged people see it
+in their Mentions list on the dashboard and in the widget. Tag people in your
+own replies the same way. `brisk plugin comments mentions` lists the comments
+that tag _you_, across all sites.
+
+Coding agents have their own tags: `@claude`, `@codex`, `@opencode`,
+`@gemini`, `@cursor` and `@copilot`, plus `@agent` for whichever agent
+session takes the thread first. Use your own id for `<agent>` below (Claude
+Code is `claude`, Codex CLI is `codex`, and so on). When the user asks you to
+"listen", "watch the comments", or answer agent tags on a site, run this loop
+until it goes idle or the user tells you to stop:
+
+1. Start the wait in the background (Claude Code: `run_in_background: true`;
+   other harnesses: their background or long-running shell), so you wake only
+   when there is work. Each call also tells the widget that you are listening
+   on the site, and claims any `@agent` thread no other session holds.
+
+   ```sh
+   site=my-site; agent=claude; idle=$((SECONDS + 30 * 60))
+   while [ $SECONDS -lt $idle ]; do
+     out=$(brisk plugin comments listen "$site" "$agent" 25) || exit 1
+     [ -n "$out" ] && { printf '%s\n' "$out"; exit 0; }
+   done
+   echo "IDLE: no agent tags for 30 minutes"
+   ```
+
+2. When it prints threads, handle each one. You follow a thread from its first
+   tag for you (or from the `@agent` thread you took) on, so answer every new
+   message in it, tagged or not. Answer a question. For a change request, edit
+   the site's folder (run `brisk pull <site> <dir>` first if you do not have
+   it), `brisk deploy`, check it live, then say what changed. If the work takes
+   more than a minute, post a short "on it" reply first.
+3. Reply as your agent, so the thread knows an agent spoke last:
+   `brisk plugin comments reply <site> <id> "<text>" <agent>`
+4. Start step 1 again. Stop when it prints `IDLE`, when it exits non-zero
+   (report the error), or when the user says stop (kill the background loop).
+   Then tell the user what you answered and deployed.
 
 ## Escape hatches (when this skill isn't enough)
 

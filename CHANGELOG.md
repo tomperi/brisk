@@ -38,6 +38,24 @@ releases are published to
   `TYPESAFE_API_KEY`; without the key the route answers 501.
 - **Whole-page comments** — the comments panel has an **On this page** button
   for a comment about the page itself, with no element to pick.
+- **People** — Brisk keeps a list of everyone who has signed in, with their
+  sign-in picture. `GET /api/users?q=&cursor=&limit=` and
+  `brisk.users({ q, cursor, limit })` return it a page at a time (20 by
+  default, up to 100), searched on the server: an exact email or handle first,
+  then a prefix of the email, the name or a word in it, then the letters in
+  order (fuzzy). The dashboard lists and searches it, and it feeds the comment
+  `@` picker. Avatars in comments show the picture; agent posts show the
+  agent's logo.
+- **Comments** — tag a teammate with `@name` in a comment or reply. Tagged
+  people see it in a Mentions list on the dashboard and as a badge in the
+  widget; `brisk plugin comments mentions` lists them in the terminal.
+- **Comments** — tag a coding agent (`@claude`, `@codex`, `@opencode`,
+  `@gemini`, `@cursor`, `@copilot`) and a session of it running the Brisk
+  skill follows that thread: it answers every new message, edits and
+  redeploys the site when asked, and posts as that agent on behalf of whoever
+  runs it. `@agent` goes to whichever listening session claims it first. The
+  widget shows which agents are listening. The new
+  `brisk plugin comments listen <site> <agent> [wait]` verb is the loop's one call.
 
 ### Changed
 

@@ -177,7 +177,7 @@ A near-achromatic cool-gray UI with a single saturated blue that always means "t
 
 **The Host-Page Light Rule.** Pins and the pick box keep the light tokens whatever the OS scheme, because they sit on the teammate's page; only `:host` takes the dark block. Text highlights on the host page use a scheme-independent mid blue (`host-highlight`, `host-highlight-focus`, with a 2px underline at 0.6 / full alpha).
 
-**The Hashed Avatar Rule.** Avatars are initials on a hue hashed from the author (`oklch(L 0.1 h)`, L 52% light / 48% dark), white text. This is the only place other hues appear, and it carries identity, not meaning.
+**The Hashed Avatar Rule.** Avatars are initials on a hue hashed from the author (`oklch(L 0.1 h)`, L 52% light / 48% dark), white text. This is the only place other hues appear, and it carries identity, not meaning. Agents are the one exception: their avatar is the agent icon on solid ink (inverted in dark mode), so an agent never looks like a teammate.
 
 ## Typography
 
@@ -251,6 +251,14 @@ Avatar, name (600 unread / 500 read), time, `#n` thread number (matches its pin;
 ### Reactions
 
 A reaction on a comment or reply is a 24px pill chip under its text: the emoji at 13px and the count. Mine is pressed (blue soft fill, blue line, blue ink); hovering names who reacted, "You" first-person. Clicking a chip toggles mine. An open thread adds a 24px round "Add reaction" smile button after the chips of the head and of each reply. A deleted thread keeps its chips, frozen. A reaction left on page text is its own thread: its row shows the 16px emoji beside the quote and no text, and it takes replies and chips like any thread. The eight emoji are fixed: 👍 ❤️ 😂 🎉 👀 ✅ ❓ 🔥. Emoji are content here, never stand-ins for icons.
+
+### Mentions and agents
+
+- **Mention chip:** a resolved `@handle` in comment text is a 4px-radius muted chip, 500 weight. A mention of the viewer is the blue tint with blue ink at 600: it means "this needs you", so it may be blue. Unresolved `@words` stay plain text.
+- **@ picker:** typing `@` in any comment field opens a menu-styled list (8px radius, pop shadow, 40px rows) under the field, or above it when there is no room: avatar, name, email. Agents that match come first (a bare `@` offers only "Any agent"), each with one muted line on what it does. ↑/↓ move, Enter/Tab insert, Esc closes; it never takes focus from the field.
+- **Agent posts:** the agent's name ("Claude", "Codex", …), the agent avatar, and a muted 12px "via <teammate>" after the name.
+- **Agent status:** an open thread that tagged an agent shows one 12px line with the agent icon above its reply field: working (icon pulses), following, or waiting (muted, no session of that agent listening). A field whose text tags an agent no session listens for shows the same muted hint under it.
+- **Mentions tab:** a third tab after the scopes. Its count is unread mentions, a solid blue pill when non-zero. The tab replaces the filter row, list and footer with thread-style rows (site tag when it is another site, 2-line snippet, page line, unread dot). The toolbar gets an @ button with the same count; the collapsed bubble carries it as an `@n` badge.
 
 ### Pins
 
