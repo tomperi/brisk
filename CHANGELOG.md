@@ -8,6 +8,12 @@ releases are published to
 
 ## [Unreleased]
 
+### Fixed
+
+- **Comments** — comments update live on every site, not only on sites that
+  load `/brisk.js`. A reply, an agent's included, used to show only after a
+  reload there.
+
 ## [0.4.4] - 2026-11-29
 
 ### Added

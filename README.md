@@ -428,7 +428,8 @@ comment where you clicked. Comments start as **local drafts** (localStorage — 
 them as markdown to hand an agent, zero server writes; note drafts are local to
 the browser, not private — on a path-mode instance every site shares one
 origin's storage), and you **publish** when you want to share. Published
-comments are teammate-visible with realtime updates and a best-effort,
+comments are teammate-visible and update live on every site (a reply, an
+agent's included, shows without a reload), with a best-effort,
 append-only audit trail, and they're reachable from the CLI so an agent can
 close the loop:
 

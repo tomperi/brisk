@@ -43,7 +43,7 @@ import {
   threadHtml,
   type MenuItem,
 } from './panel';
-import { siteComments, storageKey, type Brisk, type Me, type SiteComments } from './site-comments';
+import { siteComments, storageKey, type Me, type SiteComments } from './site-comments';
 import { DOCK_MIN, HIGHLIGHT_CSS, PANEL_W, WIDGET_CSS } from './styles';
 import {
   canonicalPath,
@@ -309,7 +309,6 @@ import {
   // ---- homes: the pages that own comments ------------------------------------
   // The top page, and every same-origin frame whose page carries its own
   // comments tag. A comment is saved on the site and page of its home.
-  type Win = Window & { brisk?: Brisk };
   interface Home {
     readonly site: string;
     /** pathname + search + a `#/` route: what a comment's `page` stores. */
@@ -319,7 +318,6 @@ import {
     readonly bare: string;
     readonly route: string;
     readonly doc: Document;
-    readonly win: Win;
   }
   /** Read live, never cached: the tag sits at the end of the body, so a frame
    *  still parsing has none yet. */
@@ -328,11 +326,11 @@ import {
       .briskSite || null;
   const topWhere = () => ({ site: SITE, hostname: location.hostname, pathname: location.pathname });
   const homeAt = (doc: Document, site: string): Home => {
-    const win = doc.defaultView as Win;
+    const win = doc.defaultView!;
     const path = canonicalPath(win.location.pathname, site, topWhere());
     const bare = path + win.location.search;
     const route = routeOf(win.location.hash);
-    return { site, page: bare + route, path, bare, route, doc, win };
+    return { site, page: bare + route, path, bare, route, doc };
   };
   const homeOf = (doc: Document): Home => {
     for (let d: Document | undefined = doc; d && d !== document; ) {
@@ -1623,18 +1621,10 @@ import {
   }
 
   let inView = new Set<string>();
-  /** Gives each site in view its SiteComments, with realtime from the first page
-   *  of that site that loaded /brisk.js. */
+  /** Tells each site whether it is in view, so only those keep a socket open. */
   function syncSites(v: View) {
-    for (const site of v.sites) {
-      const known = sites.has(site);
-      const s = on({ site });
-      const sdk = v.homes.find((h) => h.site === site && h.win.brisk)?.win.brisk ?? null;
-      // Back in view after its frame left: catch up. A new realtime source re-reads by itself.
-      if (known && !inView.has(site) && !sdk) void s.refresh();
-      s.listen(sdk);
-    }
-    for (const site of inView) if (!v.sites.includes(site)) sites.get(site)?.listen(null);
+    for (const site of inView) if (!v.sites.includes(site)) sites.get(site)?.watch(false);
+    for (const site of v.sites) on({ site }).watch(true);
     inView = new Set(v.sites);
   }
 
@@ -2266,13 +2256,14 @@ import {
   document.addEventListener('visibilitychange', () => {
     if (visible() && Date.now() - mentionsAt > 60_000) void refreshMentions();
   });
-  // Realtime pushes heartbeats; a site without it is polled while a thread waits on an agent.
+  // While a site's socket is down, it is polled while a thread there waits on an agent.
   setInterval(() => {
     if (!visible()) return;
     for (const site of shown.sites) {
       const s = on({ site });
       if (s.live() || !threads.some((t) => t.site === site && followedByAgent(t, t.replies)))
         continue;
+      void s.refresh();
       s.readBeat().catch((err: unknown) =>
         console.warn('[comments] agent status unavailable:', err),
       );

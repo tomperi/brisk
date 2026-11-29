@@ -1,19 +1,8 @@
 import { anchorFields, anchorOfRecord } from './anchor';
 import { seenDocId } from './inbox';
 import { isAgentId } from './mentions';
+import { roomSocket } from './room-socket';
 import { buildThreads, type Draft, type StoredDoc, type Thread } from './threads';
-
-type Handlers = {
-  onCreate?: (d: StoredDoc) => void;
-  onUpdate?: (d: StoredDoc) => void;
-  onDelete?: (id: string) => void;
-};
-/** The slice of the SDK the widget uses. It is bound to the site of its own page. */
-export type Brisk = {
-  db: {
-    collection(name: string): { subscribe(h: Handlers): () => void };
-  };
-};
 
 export type Action = 'create' | 'reply' | 'react' | 'delete' | 'resolve' | 'reopen';
 
@@ -40,9 +29,9 @@ export interface SiteComments {
   /** Shows the stamp at once and rolls it back if the write fails. '' = unread. */
   markSeen(threadId: string, stamp: string): Promise<void>;
   refresh(): Promise<void>;
-  /** The realtime feed. A change of source re-reads once; null = none. */
-  listen(sdk: Brisk | null): void;
-  /** Whether a realtime feed is on. */
+  /** On screen: keep this site's socket open, re-reading on each open. Off: close it. */
+  watch(on: boolean): void;
+  /** Whether the socket is open. */
   live(): boolean;
   /** Each agent session's last heartbeat on this site, by agent id. */
   beats(): ReadonlyMap<string, StoredDoc>;
@@ -75,8 +64,6 @@ export function siteComments(
   let serverSeen: Record<string, string> = {};
   const pendingSeen = new Map<string, string>();
   let seenReady = false;
-  let source: Brisk | null | undefined;
-  let unsubscribe: (() => void)[] = [];
   const publishing = new Map<string, Promise<StoredDoc | null>>();
   let beats = new Map<string, StoredDoc>();
   const applyBeat = (id: string, doc: StoredDoc | undefined) => {
@@ -145,18 +132,37 @@ export function siteComments(
   };
   const act = async (name: Action, args: Record<string, string>) => {
     const doc = await post(name, args);
-    if (!source) void readComments();
+    if (!socket.open()) void readComments();
     return doc;
   };
 
   const refresh = async () => {
     await Promise.all([readComments(), readSeen()]);
   };
+  const warnBeat = (err: unknown) => console.warn('[comments] agent status unavailable:', err);
+  const socket = roomSocket(site, [COLLECTION, SEEN, AGENT], {
+    opened: () => {
+      void refresh();
+      readBeat().catch(warnBeat);
+    },
+    event(e) {
+      if (e.collection === AGENT)
+        return e.event === 'delete' ? applyBeat(e.id, undefined) : applyBeat(e.doc.id, e.doc);
+      if (e.collection === SEEN) return void (e.event !== 'delete' && applySeen(e.doc));
+      if (e.collection !== COLLECTION) return;
+      if (e.event === 'delete') published = published.filter((p) => p.id !== e.id);
+      else if (e.event === 'update')
+        published = published.map((p) => (p.id === e.doc.id ? e.doc : p));
+      else published = [e.doc, ...published.filter((p) => p.id !== e.doc.id)];
+      ctx.changed();
+      if (e.event === 'create') ctx.created?.(e.doc);
+    },
+  });
   const loaded = readComments().catch((err: unknown) =>
     console.warn('[comments] comments unavailable:', err),
   );
   void readSeen();
-  readBeat().catch((err: unknown) => console.warn('[comments] agent status unavailable:', err));
+  readBeat().catch(warnBeat);
 
   return {
     site,
@@ -216,40 +222,8 @@ export function siteComments(
       }
     },
     refresh,
-    listen(sdk) {
-      if (sdk === source) return;
-      const first = source === undefined;
-      for (const off of unsubscribe) off();
-      unsubscribe = [];
-      source = sdk;
-      if (sdk) {
-        unsubscribe = [
-          sdk.db.collection(COLLECTION).subscribe({
-            onCreate: (d) => {
-              published = [d, ...published.filter((p) => p.id !== d.id)];
-              ctx.changed();
-              ctx.created?.(d);
-            },
-            onUpdate: (d) => {
-              published = published.map((p) => (p.id === d.id ? d : p));
-              ctx.changed();
-            },
-            onDelete: (id) => {
-              published = published.filter((p) => p.id !== id);
-              ctx.changed();
-            },
-          }),
-          sdk.db.collection(SEEN).subscribe({ onCreate: applySeen, onUpdate: applySeen }),
-          sdk.db.collection(AGENT).subscribe({
-            onCreate: (d) => applyBeat(d.id, d),
-            onUpdate: (d) => applyBeat(d.id, d),
-            onDelete: (id) => applyBeat(id, undefined),
-          }),
-        ];
-      }
-      if (!first) void refresh();
-    },
-    live: () => !!source,
+    watch: (on) => socket.want(on),
+    live: () => socket.open(),
     beats: () => beats,
     readBeat,
   };
