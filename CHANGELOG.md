@@ -8,6 +8,13 @@ releases are published to
 
 ## [Unreleased]
 
+### Fixed
+
+- **Video and audio** — a video or audio file on a site can be seeked. Site
+  files and uploads answer a `Range` request with the bytes it asked for; the
+  whole file used to come back, which left the player's scrubber nowhere to
+  jump to.
+
 ## [0.4.5] - 2026-11-29
 
 ### Changed

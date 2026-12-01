@@ -4,6 +4,7 @@ import { createApp, siteUrl } from '../src/app';
 import { isValidSiteName, listDeploys, siteFromHost } from '../src/sites';
 import { buildCloudflarePlatform } from '../src/platform/cloudflare/platform';
 import { version } from '../package.json';
+import { runServingParity } from './parity/suite';
 
 const HOST = 'http://localhost';
 
@@ -735,6 +736,9 @@ describe('file uploads', () => {
     expect(await served.text()).toBe('png-bytes');
   });
 });
+
+// The same range assertions the Node assembly runs, here against R2.
+runServingParity((path, init) => SELF.fetch(`${HOST}${path}`, init));
 
 describe('ai', () => {
   it('explains itself when no provider is configured', async () => {

@@ -93,6 +93,137 @@ export function runHttpParity(base: () => string): void {
 }
 
 /**
+ * Partial and conditional GETs for stored files. Unlike the suites above this
+ * one takes a fetcher, so the Workers pool (R2) and the Node assembly
+ * (filesystem) run the very same assertions: a seek that works on one storage
+ * adapter and not on another is exactly what would otherwise go unnoticed.
+ */
+export function runServingParity(
+  request: (path: string, init?: RequestInit) => Promise<Response>,
+): void {
+  // 100 bytes whose value gives away their offset, so a wrong slice is obvious.
+  const CLIP = Array.from({ length: 10 }, (_, i) => String(i).repeat(10)).join('');
+  const form = (files: Record<string, string>): FormData => {
+    const f = new FormData();
+    for (const [path, content] of Object.entries(files))
+      f.append('files', new File([content], path));
+    return f;
+  };
+  let deployed: Promise<Response> | undefined;
+  const site = (): Promise<Response> =>
+    (deployed ??= request('/api/deploy/p-range', {
+      method: 'POST',
+      body: form({ 'index.html': '<h1>range</h1>', 'clip.mp4': CLIP }),
+    }));
+  const clip = async (headers: Record<string, string> = {}): Promise<Response> => {
+    expect((await site()).status).toBe(200);
+    return request('/s/p-range/clip.mp4', { headers });
+  };
+
+  describe('parity: range requests', () => {
+    it('says a file is seekable and how long it is', async () => {
+      const res = await clip();
+      expect(res.status).toBe(200);
+      expect(res.headers.get('accept-ranges')).toBe('bytes');
+      expect(res.headers.get('content-length')).toBe('100');
+      expect(await res.text()).toBe(CLIP);
+    });
+
+    it('answers a single range with 206 and only those bytes', async () => {
+      const cases: [string, string, string][] = [
+        ['bytes=10-19', 'bytes 10-19/100', CLIP.slice(10, 20)],
+        ['bytes=90-', 'bytes 90-99/100', CLIP.slice(90)],
+        ['bytes=-5', 'bytes 95-99/100', CLIP.slice(95)],
+        ['bytes=0-0', 'bytes 0-0/100', CLIP.slice(0, 1)],
+        // An end past the file, or a suffix longer than it, is clamped.
+        ['bytes=50-500', 'bytes 50-99/100', CLIP.slice(50)],
+        ['bytes=-500', 'bytes 0-99/100', CLIP],
+      ];
+      for (const [range, contentRange, body] of cases) {
+        const res = await clip({ range });
+        expect(res.status, range).toBe(206);
+        expect(res.headers.get('content-range'), range).toBe(contentRange);
+        expect(res.headers.get('content-length'), range).toBe(String(body.length));
+        expect(res.headers.get('content-type'), range).toBe('video/mp4');
+        expect(await res.text(), range).toBe(body);
+      }
+    });
+
+    it('416s a range that starts past the end', async () => {
+      for (const range of ['bytes=100-', 'bytes=500-600', 'bytes=-0']) {
+        const res = await clip({ range });
+        expect(res.status, range).toBe(416);
+        expect(res.headers.get('content-range'), range).toBe('bytes */100');
+        expect(await res.text(), range).toBe('');
+      }
+    });
+
+    it('serves the whole file for ranges it does not support', async () => {
+      for (const range of ['bytes=0-1,5-6', 'bytes=abc', 'bytes=9-2', 'chapters=1-2', 'bytes=-']) {
+        const res = await clip({ range });
+        expect(res.status, range).toBe(200);
+        expect(await res.text(), range).toBe(CLIP);
+      }
+    });
+
+    it('honours If-Range: a slice while the file is the same, all of it once it changed', async () => {
+      const etag = (await clip()).headers.get('etag')!;
+      expect(etag).toBeTruthy();
+
+      const same = await clip({ range: 'bytes=10-19', 'if-range': etag });
+      expect(same.status).toBe(206);
+      expect(await same.text()).toBe(CLIP.slice(10, 20));
+
+      for (const stale of ['"some-other-deploy"', 'Wed, 21 Oct 2015 07:28:00 GMT']) {
+        const res = await clip({ range: 'bytes=10-19', 'if-range': stale });
+        expect(res.status, stale).toBe(200);
+        expect(await res.text(), stale).toBe(CLIP);
+      }
+    });
+
+    it('never slices a page', async () => {
+      expect((await site()).status).toBe(200);
+      for (const path of ['/s/p-range/', '/s/p-range/index.html']) {
+        const res = await request(path, { headers: { range: 'bytes=0-3' } });
+        expect(res.status, path).toBe(200);
+        expect(res.headers.get('accept-ranges'), path).toBeNull();
+        expect(await res.text(), path).toContain('<h1>range</h1>');
+      }
+    });
+
+    it('seeks in uploads too, and keeps their download headers', async () => {
+      const f = new FormData();
+      f.append('files', new File([CLIP], 'clip.mp4', { type: 'video/mp4' }));
+      const up = await request('/api/fs/upload', {
+        method: 'POST',
+        headers: { 'x-brisk-site': 'p-range-uploads' },
+        body: f,
+      });
+      const { files } = (await up.json()) as { files: { url: string }[] };
+      const url = files[0]!.url;
+
+      const full = await request(url);
+      expect(full.status).toBe(200);
+      expect(full.headers.get('accept-ranges')).toBe('bytes');
+      expect(full.headers.get('content-length')).toBe('100');
+      await full.text();
+
+      const part = await request(url, { headers: { range: 'bytes=20-29' } });
+      expect(part.status).toBe(206);
+      expect(part.headers.get('content-range')).toBe('bytes 20-29/100');
+      expect(part.headers.get('content-disposition')).toBe('attachment');
+      expect(part.headers.get('x-content-type-options')).toBe('nosniff');
+      expect(part.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
+      expect(await part.text()).toBe(CLIP.slice(20, 30));
+
+      const past = await request(url, { headers: { range: 'bytes=100-' } });
+      expect(past.status).toBe(416);
+      await past.text();
+    });
+  });
+}
+
+/**
  * Deploy semantics that api.test.ts proves against D1 — owner-guarded
  * overwrites, monotonic version numbers, and DEPLOY_HISTORY retention/prune —
  * re-proven against the Node sqlite adapter. Versions aren't exposed over HTTP,
