@@ -221,6 +221,33 @@ export function runServingParity(
       await past.text();
     });
   });
+
+  describe('parity: conditional requests', () => {
+    it('answers If-None-Match with a bodiless 304 while the file is unchanged', async () => {
+      const etag = (await clip()).headers.get('etag')!;
+      // A browser echoes the tag as sent; a proxy may weaken it or send several.
+      for (const tag of [etag, `W/${etag}`, `"an-older-deploy", ${etag}`, '*']) {
+        const res = await clip({ 'if-none-match': tag });
+        expect(res.status, tag).toBe(304);
+        expect(res.headers.get('etag'), tag).toBe(etag);
+        expect(res.headers.get('cache-control'), tag).toBe('no-cache');
+        expect(await res.text(), tag).toBe('');
+      }
+    });
+
+    it('sends the file when the tag is for something else', async () => {
+      const res = await clip({ 'if-none-match': '"an-older-deploy"' });
+      expect(res.status).toBe(200);
+      expect(await res.text()).toBe(CLIP);
+    });
+
+    it('lets an unchanged file win over a range', async () => {
+      const etag = (await clip()).headers.get('etag')!;
+      const res = await clip({ 'if-none-match': etag, range: 'bytes=10-19' });
+      expect(res.status).toBe(304);
+      expect(await res.text()).toBe('');
+    });
+  });
 }
 
 /**

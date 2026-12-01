@@ -97,3 +97,28 @@ export async function serveStored(
   headers.set('content-length', String(object.size));
   return new Response(object.body, { headers });
 }
+
+/** Weak comparison (RFC 9110 §8.8.3.2): a `W/` prefix doesn't count either. */
+const weakEtag = (tag: string): string => bareEtag(tag.trim().replace(/^W\//, ''));
+
+/**
+ * Swap `res` for a bodiless 304 when the request's `If-None-Match` names the
+ * entity tag `res` carries — the client already holds this exact file. Runs on
+ * the finished response so every way of producing one is covered alike: read
+ * from storage, rewritten with widget tags, or answered from the visitor cache.
+ */
+export async function notModified(request: Headers, res: Response): Promise<Response> {
+  const asked = request.get('if-none-match');
+  const etag = res.headers.get('etag');
+  if (!asked || !etag) return res;
+  const held = asked.trim() === '*' || asked.split(',').some((t) => weakEtag(t) === weakEtag(etag));
+  if (!held) return res;
+
+  // Nothing will read the body now, and an unread file stream keeps its handle
+  // open until it is collected.
+  await res.body?.cancel();
+  const headers = new Headers({ etag });
+  const caching = res.headers.get('cache-control');
+  if (caching) headers.set('cache-control', caching);
+  return new Response(null, { status: 304, headers });
+}

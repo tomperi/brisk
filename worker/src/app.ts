@@ -33,7 +33,7 @@ import {
 import type { AppEnv, Env } from './env';
 import { version } from '../package.json';
 import type { DbEvent, Platform } from './platform/types';
-import { parseRange, serveStored } from './range';
+import { notModified, parseRange, serveStored } from './range';
 import { PLUGINS } from './plugins';
 import { resolveEnabled, withMandatory } from './plugins/resolve';
 import { registerPluginRoutes } from './plugins/routes';
@@ -525,7 +525,7 @@ export function createApp(
 
   // ---- static serving ----------------------------------------------------
 
-  const serveSiteFor = (
+  const serveSiteFor = async (
     c: Context<AppEnv>,
     site: string,
     path: string,
@@ -548,8 +548,10 @@ export function createApp(
     // The visitor cache holds whole files under a key that ignores Range, so a
     // slice must neither be stored there (it would be served as the full file)
     // nor answered from it. A seek goes to storage, uncached.
-    if (parseRange(c.req.header('range'))) return build();
-    return visitorCached(c, build, 300, site);
+    const res = parseRange(c.req.header('range'))
+      ? await build()
+      : await visitorCached(c, build, 300, site);
+    return res && notModified(c.req.raw.headers, res);
   };
 
   // Plugin widget bundles: authed (see visitorAllowed), served from worker

@@ -304,6 +304,30 @@ describe('visibility=public (demo mode)', () => {
     expect(await warm.text()).toBe(clip.slice(10, 20));
   });
 
+  it('304s a visitor who already holds the file, cached copy or not', async () => {
+    const form = new FormData();
+    form.append('files', new File(['body{}'], 'style.css'));
+    await fetchAs(publicEnv, '/api/deploy/revalidated', {
+      method: 'POST',
+      headers: { authorization: 'Bearer ci-token' },
+      body: form,
+    });
+    const first = await fetchAs(publicEnv, '/s/revalidated/style.css');
+    const etag = first.headers.get('etag')!;
+    expect(await first.text()).toBe('body{}');
+
+    // The second request is answered from the visitor cache; the tag on the
+    // cached copy is what the check compares.
+    for (const turn of ['miss', 'hit']) {
+      const again = await fetchAs(publicEnv, '/s/revalidated/style.css', {
+        headers: { 'if-none-match': etag },
+      });
+      expect(again.status, turn).toBe(304);
+      expect(again.headers.get('cache-control'), turn).toBe('public, max-age=300');
+      expect(await again.text(), turn).toBe('');
+    }
+  });
+
   it('lets visitors list sites for the dashboard', async () => {
     const res = await fetchAs(publicEnv, '/api/sites');
     expect(res.status).toBe(200);

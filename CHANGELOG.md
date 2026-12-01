@@ -14,6 +14,9 @@ releases are published to
   files and uploads answer a `Range` request with the bytes it asked for; the
   whole file used to come back, which left the player's scrubber nowhere to
   jump to.
+- **Reloads** — reloading a site no longer downloads files the browser
+  already has. A file that hasn't changed since the last visit is answered with
+  a `304` and no body, where every reload used to send it again in full.
 
 ## [0.4.5] - 2026-11-29
 
