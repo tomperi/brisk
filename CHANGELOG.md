@@ -16,7 +16,9 @@ releases are published to
   jump to.
 - **Reloads** — reloading a site no longer downloads files the browser
   already has. A file that hasn't changed since the last visit is answered with
-  a `304` and no body, where every reload used to send it again in full.
+  a `304` and no body, where every reload used to send it again in full. That
+  includes the page itself for signed-in viewers, whose pages carry the plugin
+  widgets.
 
 ## [0.4.5] - 2026-11-29
 

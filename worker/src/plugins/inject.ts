@@ -41,10 +41,36 @@ export async function injectWidgets(
   for (const m of html.matchAll(/<\/body\s*>/gi)) idx = m.index ?? -1;
   const out = idx >= 0 ? html.slice(0, idx) + tags + html.slice(idx) : html + tags;
 
-  // The body changed, so length/etag no longer describe it — drop both and let
-  // the runtime recompute the length from the string.
+  // The body changed, so the stored length and etag no longer describe it: let
+  // the runtime recompute the length from the string, and retag the page.
   const headers = new Headers(res.headers);
   headers.delete('content-length');
-  headers.delete('etag');
+  const stored = headers.get('etag');
+  if (stored) headers.set('etag', await injectedEtag(stored, tags));
   return new Response(out, { status: res.status, statusText: res.statusText, headers });
+}
+
+/**
+ * The entity tag of a page with `tags` injected: the stored file's own tag plus
+ * a digest of what was added. It is what lets a member's reload be answered
+ * with a 304 instead of the whole page again.
+ *
+ * The tag is derived from the inputs, not measured from the output, so it is
+ * only right while the stored file and `tags` are everything the injected page
+ * depends on. Anything else injection ever writes into a page — something
+ * per-user or per-request, or anything placed outside `tags` — has to be folded
+ * in here too. Miss that and members are told "not modified" about a page that
+ * has changed: a deploy that looks like it didn't take, with no test failing.
+ * Digesting `out` instead would close that hole, at the price of hashing every
+ * page on every request.
+ *
+ * Weak (`W/`), because it vouches for the same page, not the same bytes: where
+ * the tags land in the page can move between Brisk versions.
+ */
+async function injectedEtag(stored: string, tags: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(tags));
+  const hash = [...new Uint8Array(digest).subarray(0, 4)]
+    .map((byte) => byte.toString(16).padStart(2, '0'))
+    .join('');
+  return `W/"${stored.replace(/^W\/|"/g, '')}-${hash}"`;
 }
