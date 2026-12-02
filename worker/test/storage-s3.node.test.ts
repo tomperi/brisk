@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createS3Storage, deleteRequestParts } from '../src/platform/node/storage-s3';
+import { serveStored } from '../src/range';
 
 // AWS S3 rejects a multi-object DeleteObjects (400 InvalidRequest) without an
 // integrity header, and aws4fetch signs S3 with UNSIGNED-PAYLOAD so the payload
@@ -131,5 +132,23 @@ describe('createS3Storage get() with a range', () => {
     expect(seen).toEqual(['bytes=500-', null]);
     expect(object!.size).toBe(5);
     expect(object!.range).toBeUndefined();
+  });
+
+  it('serves the bare S3 etag quoted, and If-Range with the quoted tag gets the slice', async () => {
+    stub(
+      () =>
+        new Response('0123456789', {
+          status: 206,
+          headers: { 'content-length': '10', 'content-range': 'bytes 10-19/100', etag: '"abc"' },
+        }),
+    );
+    const res = await serveStored(
+      storage(),
+      'k',
+      new Headers({ range: 'bytes=10-19', 'if-range': '"abc"' }),
+      () => 'video/mp4',
+    );
+    expect(res!.status).toBe(206);
+    expect(res!.headers.get('etag')).toBe('"abc"');
   });
 });

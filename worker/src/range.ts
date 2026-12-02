@@ -41,6 +41,9 @@ const isHtml = (type: string | undefined): boolean => (type ?? '').includes('tex
  *  stripped), and a client echoes back whichever form it was sent. */
 const bareEtag = (tag: string): string => tag.trim().replace(/^"|"$/g, '');
 
+/** An entity tag must be quoted on the wire (RFC 9110 §8.8.3). */
+const quotedEtag = (tag: string): string => (/^(W\/)?"/.test(tag) ? tag : `"${tag}"`);
+
 /**
  * Answer a GET for a stored object: 200 with the whole file, 206 with the slice
  * a `Range` header asked for, or 416 when that slice is past the end. Null when
@@ -79,7 +82,7 @@ export async function serveStored(
 
   const headers = new Headers();
   if (type) headers.set('content-type', type);
-  headers.set('etag', object.etag);
+  headers.set('etag', quotedEtag(object.etag));
   if (isHtml(type)) return new Response(object.body, { headers });
 
   headers.set('accept-ranges', 'bytes');
