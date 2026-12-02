@@ -89,6 +89,12 @@ is a later opt-in.
   segment there too.
 - **`home` is just a site.** The dashboard in `assets/` serves only while no
   deployed site named `home` exists. Don't special-case it beyond that.
+- **An injected page's etag is derived, not measured.** `injectWidgets`
+  (`plugins/inject.ts`) tags a page with the stored file's etag plus a digest of
+  the script tags it adds; that tag is what lets a member's reload be a 304.
+  Anything else injection ever writes into a page must be folded into the tag,
+  or a changed page keeps answering "not modified" and a deploy looks like it
+  didn't take.
 - **Plugin collections (`_plugin:*`) are write-guarded.** The generic db
   routes reject direct writes to the reserved namespace (`isPluginCollection`
   in `app.ts`); a plugin mutates its own collections through its action

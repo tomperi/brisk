@@ -41,10 +41,22 @@ export async function injectWidgets(
   for (const m of html.matchAll(/<\/body\s*>/gi)) idx = m.index ?? -1;
   const out = idx >= 0 ? html.slice(0, idx) + tags + html.slice(idx) : html + tags;
 
-  // The body changed, so length/etag no longer describe it — drop both and let
-  // the runtime recompute the length from the string.
+  // The body changed, so the stored length and etag no longer describe it: let
+  // the runtime recompute the length from the string, and retag the page.
   const headers = new Headers(res.headers);
   headers.delete('content-length');
-  headers.delete('etag');
+  const stored = headers.get('etag');
+  if (stored) headers.set('etag', await injectedEtag(stored, tags));
   return new Response(out, { status: res.status, statusText: res.statusText, headers });
+}
+
+/** A weak tag (same page, not same bytes) derived from the stored file's tag and
+ *  the injected `tags`; anything else injection writes must be folded in here
+ *  too, or members get a 304 for a changed page. */
+async function injectedEtag(stored: string, tags: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(tags));
+  const hash = [...new Uint8Array(digest).subarray(0, 4)]
+    .map((byte) => byte.toString(16).padStart(2, '0'))
+    .join('');
+  return `W/"${stored.replace(/^W\/|"/g, '')}-${hash}"`;
 }

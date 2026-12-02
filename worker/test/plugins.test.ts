@@ -330,6 +330,56 @@ describe('widget injection', () => {
     expect(html).toContain('</body></html>');
   });
 
+  it('keeps an entity tag on an injected page, so a reload can be a 304', async () => {
+    await deployHtml('wetag', '<!doctype html><html><body><h1>hi</h1></body></html>');
+    const page = await call('/s/wetag/');
+    const etag = page.headers.get('etag')!;
+    // Weak: it names the stored file plus what was injected, not the bytes sent.
+    expect(etag).toMatch(/^W\/"[^"]+"$/);
+    expect(await page.text()).toContain('/_plugins/echo/widget.js');
+
+    const again = await call('/s/wetag/', { headers: { 'if-none-match': etag } });
+    expect(again.status).toBe(304);
+    expect(again.headers.get('etag')).toBe(etag);
+    expect(await again.text()).toBe('');
+  });
+
+  it('retags a page when the widgets injected into it change', async () => {
+    // One deploy throughout, so the stored file and its etag never change: any
+    // difference in the page's tag comes from the injected widgets alone. This
+    // is the guard on the derived tag — were it blind to them, a member holding
+    // the old page would be told "not modified" about the new one.
+    await deployHtml('wretag', '<!doctype html><html><body><h1>hi</h1></body></html>');
+    const through = async (
+      registry: Plugin[] | undefined,
+      headers: Record<string, string> = {},
+    ) => {
+      const ctx = createExecutionContext();
+      const app = registry ? createApp(cfMake, undefined, registry) : fixtureApp;
+      const res = await app.fetch(new Request('http://localhost/s/wretag/', { headers }), env, ctx);
+      await waitOnExecutionContext(ctx);
+      return res;
+    };
+    const other: Plugin = {
+      id: 'wid',
+      name: 'Wid',
+      description: 'another widget plugin',
+      requirement: 'mandatory',
+      widget: true,
+    };
+
+    const withEcho = (await through(undefined)).headers.get('etag')!;
+    const withOther = (await through([other])).headers.get('etag')!;
+    const bare = (await through([])).headers.get('etag')!;
+    expect(new Set([withEcho, withOther, bare]).size).toBe(3);
+    // With nothing injected the page is the stored file, under the stored tag.
+    expect(bare).not.toMatch(/^W\//);
+
+    const stale = await through([other], { 'if-none-match': withEcho });
+    expect(stale.status).toBe(200);
+    expect(await stale.text()).toContain('/_plugins/wid/widget.js');
+  });
+
   it('falls back to registry defaults on a legacy site (plugins column NULL)', async () => {
     // A site from before the plugins column existed: a live deploy pointer, but
     // plugins NULL. Default-on widgets should still inject without a re-deploy.

@@ -3,6 +3,7 @@ import { mkdir, rm, readdir, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { contentType } from '../../mime';
+import { resolveRange } from '../../range';
 import type { ListResult, Storage, StoredObject } from '../types';
 
 /**
@@ -23,7 +24,7 @@ export function createFsStorage(rootDir: string): Storage {
   };
 
   return {
-    async get(key): Promise<StoredObject | null> {
+    async get(key, opts): Promise<StoredObject | null> {
       const file = pathFor(key);
       let s;
       try {
@@ -32,12 +33,16 @@ export function createFsStorage(rootDir: string): Storage {
         return null;
       }
       if (!s.isFile()) return null;
-      const body = Readable.toWeb(createReadStream(file)) as unknown as ReadableStream;
+      const range = opts?.range ? resolveRange(opts.range, s.size) : null;
+      // createReadStream's `end` is inclusive.
+      const bytes = range && { start: range.offset, end: range.offset + range.length - 1 };
+      const body = Readable.toWeb(createReadStream(file, bytes ?? {})) as unknown as ReadableStream;
       return {
         body,
         contentType: contentType(key),
         etag: `"${s.size}-${Math.trunc(s.mtimeMs)}"`,
         size: s.size,
+        ...(range && { range }),
       };
     },
 

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { AwsClient } from 'aws4fetch';
-import type { ListResult, Storage, StoredObject } from '../types';
+import type { ListResult, RangeRequest, Storage, StoredObject } from '../types';
 
 export interface S3Config {
   endpoint: string; // e.g. https://s3.us-east-1.amazonaws.com or http://localhost:9000
@@ -47,6 +47,11 @@ export function deleteRequestParts(keys: string[]): {
   return { body, headers: { 'content-type': 'application/xml', 'content-md5': contentMd5 } };
 }
 
+const rangeHeader = (r: RangeRequest): string =>
+  'suffix' in r
+    ? `bytes=-${r.suffix}`
+    : `bytes=${r.offset}-${r.length == null ? '' : r.offset + r.length - 1}`;
+
 /** S3-compatible Storage (AWS S3 and MinIO) over aws4fetch. Path-style URLs. */
 export function createS3Storage(cfg: S3Config): Storage {
   const aws = new AwsClient({
@@ -61,15 +66,33 @@ export function createS3Storage(cfg: S3Config): Storage {
     `${bucketUrl}/${key.split('/').map(encodeURIComponent).join('/')}`;
 
   return {
-    async get(key): Promise<StoredObject | null> {
-      const res = await aws.fetch(objUrl(key), { method: 'GET' });
+    async get(key, opts): Promise<StoredObject | null> {
+      let res = await aws.fetch(objUrl(key), {
+        method: 'GET',
+        headers: opts?.range ? { range: rangeHeader(opts.range) } : {},
+      });
+      // A range past the end is a 416 here, but the caller decides that from
+      // the object's size — so hand it the whole object to measure.
+      if (res.status === 416) {
+        await res.body?.cancel();
+        res = await aws.fetch(objUrl(key), { method: 'GET' });
+      }
       if (res.status === 404) return null;
       if (!res.ok) throw new Error(`S3 get ${key}: ${res.status}`);
+      // A 206 carries the slice's length in Content-Length; the object's own
+      // size is only in Content-Range (`bytes 10-19/100`).
+      const part =
+        res.status === 206
+          ? /^bytes (\d+)-(\d+)\/(\d+)$/.exec(res.headers.get('content-range') ?? '')
+          : null;
       return {
         body: res.body!,
         contentType: res.headers.get('content-type') ?? undefined,
         etag: (res.headers.get('etag') ?? '').replace(/"/g, ''),
-        size: Number(res.headers.get('content-length') ?? 0),
+        size: Number(part ? part[3] : (res.headers.get('content-length') ?? 0)),
+        ...(part && {
+          range: { offset: Number(part[1]), length: Number(part[2]) - Number(part[1]) + 1 },
+        }),
       };
     },
 
