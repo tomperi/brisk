@@ -19,6 +19,13 @@ releases are published to
   Relabeling leaves the site's `updatedAt` alone. A `brisk.json` with
   `"labels"` still sets its own on the next deploy.
 
+### Security
+
+- **Dependencies** — `hono` 4.13.24, `@hono/node-server` 2.1.11 and `ws` 8.23.1
+  for their published advisories (middleware bypasses, a backslash path bypass
+  behind a reverse proxy, a crash on a reset WebSocket upgrade, and a memory
+  DoS through pong replies), and `undici` 7.30.5 through the override.
+
 ## [0.4.6] - 2026-12-08
 
 ### Removed
