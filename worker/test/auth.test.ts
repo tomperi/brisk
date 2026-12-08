@@ -432,6 +432,8 @@ describe('visibility=public (demo mode)', () => {
       ['/files/showcase/x/y.png', {}],
       ['/auth/cli?port=4444&state=abc', {}],
       ['/api/sites/showcase', { method: 'DELETE' }],
+      ['/api/sites/showcase/labels', { method: 'PUT', body: '["x"]' }],
+      ['/api/sites/showcase/labels', { method: 'PATCH', body: '{"add":["x"]}' }],
     ] as const;
     for (const [path, init] of blocked) {
       const res = await fetchAs(publicEnv, path, init as RequestInit);
