@@ -620,6 +620,9 @@ describe('site labels', () => {
       ['PUT', 'dashboard'],
       ['PATCH', ['a']], // not { add, remove }
       ['PATCH', { add: 'a' }],
+      ['PATCH', { labels: ['e'] }], // the PUT body, sent as a PATCH
+      ['PATCH', {}],
+      ['PATCH', { add: ['e'], adds: ['f'] }],
     ];
     for (const [method, body] of cases) {
       const res = await relabel('relabel-strict', method, body);
@@ -631,6 +634,33 @@ describe('site labels', () => {
     });
     expect(notJson.status).toBe(400);
     expect(await labelsOf('relabel-strict')).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  it('removes the listed labels even when the list names more than five', async () => {
+    await deploy('relabel-rm6', JSON.stringify(['a', 'b']));
+    const res = await relabel('relabel-rm6', 'PATCH', { remove: ['a', 'b', 'c', 'd', 'e', 'f'] });
+    expect(res.status).toBe(200);
+    expect(await labelsOf('relabel-rm6')).toEqual([]);
+  });
+
+  it('keeps every label that concurrent PATCHes report as added', async () => {
+    await deploy('relabel-race');
+    const added = ['r1', 'r2', 'r3', 'r4'];
+    const results = await Promise.all(
+      added.map((l) => relabel('relabel-race', 'PATCH', { add: [l] })),
+    );
+    // A 409 asks the caller to try again; a 200 must never be dropped by another edit.
+    expect(results.every((r) => r.status === 200 || r.status === 409)).toBe(true);
+    const kept = await labelsOf('relabel-race');
+    for (const [i, r] of results.entries()) if (r.status === 200) expect(kept).toContain(added[i]);
+  });
+
+  it('answers every one of 12 concurrent PUTs with 200', async () => {
+    await deploy('relabel-puts');
+    const results = await Promise.all(
+      Array.from({ length: 12 }, (_, i) => relabel('relabel-puts', 'PUT', [`l${i}`])),
+    );
+    expect(results.map((r) => r.status).filter((s) => s !== 200)).toEqual([]);
   });
 
   it('answers 404 for a site that does not exist', async () => {

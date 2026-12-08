@@ -436,25 +436,29 @@ export function createApp(
     result: SiteInfo | { error: string } | null,
   ): Response => {
     if (!result) return c.json({ error: 'site not found' }, 404);
-    if ('error' in result) return c.json({ error: result.error }, 400);
+    if ('error' in result) return c.json({ error: result.error }, 'conflict' in result ? 409 : 400);
     return c.json({ ...result, url: siteUrl(c, result.name) });
   };
 
   app.put('/api/sites/:name/labels', async (c) => {
     const parsed = parseLabels(await labelsBody(c));
     if ('error' in parsed) return c.json({ error: parsed.error }, 400);
-    return labelsResponse(c, await updateLabels(c.var.platform, c.req.param('name'), () => parsed));
+    return labelsResponse(
+      c,
+      await updateLabels(c.var.platform, c.req.param('name'), () => parsed, { guarded: false }),
+    );
   });
 
   app.patch('/api/sites/:name/labels', async (c) => {
     const body = await labelsBody(c);
-    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    const keys = body && typeof body === 'object' && !Array.isArray(body) ? Object.keys(body) : [];
+    if (!keys.length || keys.some((k) => k !== 'add' && k !== 'remove')) {
       return c.json({ error: 'expected { "add": [...], "remove": [...] }' }, 400);
     }
     const { add = [], remove = [] } = body as { add?: unknown; remove?: unknown };
     const adding = parseLabels(add);
     if ('error' in adding) return c.json({ error: adding.error }, 400);
-    const removing = parseLabels(remove);
+    const removing = parseLabels(remove, { capped: false });
     if ('error' in removing) return c.json({ error: removing.error }, 400);
     return labelsResponse(
       c,

@@ -79,7 +79,10 @@ export const normalizeLabel = (raw: string): string =>
     .replace(/^-|-$/g, '');
 
 /** A deploy's requested labels, normalized and deduped — or why they're refused. */
-export function parseLabels(input: unknown): { labels: string[] } | { error: string } {
+export function parseLabels(
+  input: unknown,
+  { capped = true }: { capped?: boolean } = {},
+): { labels: string[] } | { error: string } {
   if (!Array.isArray(input) || !input.every((l) => typeof l === 'string')) {
     return { error: 'labels must be a JSON array of strings' };
   }
@@ -88,7 +91,9 @@ export function parseLabels(input: unknown): { labels: string[] } | { error: str
   if (bad !== undefined) {
     return { error: `invalid label "${bad}": 1–24 lowercase letters, digits, and dashes` };
   }
-  if (labels.length > MAX_LABELS) return { error: `too many labels (max ${MAX_LABELS})` };
+  if (capped && labels.length > MAX_LABELS) {
+    return { error: `too many labels (max ${MAX_LABELS})` };
+  }
   return { labels };
 }
 
@@ -185,30 +190,41 @@ export async function listLabels(platform: Platform): Promise<{ label: string; s
 }
 
 /**
- * Changes a site's labels without a deploy. `change` gets the current labels;
- * the write only lands if nobody changed them since the read, else it reads again.
- * `null` = no such site. Leaves `updatedAt` alone: relabeling is not a publish.
+ * Changes a site's labels without a deploy. `change` gets the current labels; with
+ * `guarded`, the write only lands if nobody changed them since the read, else it
+ * reads again. `null` = no such site. Leaves `updatedAt` alone: relabeling is not a publish.
  */
 export async function updateLabels(
   platform: Platform,
   site: string,
   change: (current: string[]) => { labels: string[] } | { error: string },
-): Promise<SiteInfo | { error: string } | null> {
+  { guarded = true }: { guarded?: boolean } = {},
+): Promise<SiteInfo | { error: string; conflict?: true } | null> {
   for (let attempt = 0; attempt < 5; attempt++) {
     const row = await platform.db
-      .prepare('SELECT labels FROM sites WHERE name = ?')
+      .prepare('SELECT * FROM sites WHERE name = ?')
       .bind(site)
-      .first<{ labels: string | null }>();
+      .first<SiteRow>();
     if (!row) return null;
-    const next = change(parseStringArray(row.labels));
+    const current = parseStringArray(row.labels);
+    const next = change(current);
     if ('error' in next) return next;
+    if (JSON.stringify(next.labels) === JSON.stringify(current)) return toInfo(row);
     const updated = await platform.db
-      .prepare('UPDATE sites SET labels = ? WHERE name = ? AND labels IS ? RETURNING *')
-      .bind(JSON.stringify(next.labels), site, row.labels)
+      .prepare(
+        guarded
+          ? 'UPDATE sites SET labels = ? WHERE name = ? AND labels IS ? RETURNING *'
+          : 'UPDATE sites SET labels = ? WHERE name = ? RETURNING *',
+      )
+      .bind(JSON.stringify(next.labels), site, ...(guarded ? [row.labels] : []))
       .first<SiteRow>();
     if (updated) return toInfo(updated);
+    if (!guarded) return null;
   }
-  throw new Error(`labels of ${site} kept changing under this write; try again`);
+  return {
+    error: `the labels of ${site} kept changing under this edit; try again`,
+    conflict: true,
+  };
 }
 
 export async function getSite(platform: Platform, name: string): Promise<SiteInfo | null> {
