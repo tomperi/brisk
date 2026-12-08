@@ -8,6 +8,8 @@ releases are published to
 
 ## [Unreleased]
 
+## [0.4.7] - 2026-12-08
+
 ### Added
 
 - **Relabel without a deploy** — `brisk labels set <site> a,b` (`""` clears),
@@ -443,7 +445,8 @@ releases are published to
 - `@usebrisk/cli` and `@usebrisk/sdk` published to npm, cut in lockstep by a
   tag-driven release workflow.
 
-[unreleased]: https://github.com/tomperi/brisk/compare/v0.4.6...HEAD
+[unreleased]: https://github.com/tomperi/brisk/compare/v0.4.7...HEAD
+[0.4.7]: https://github.com/tomperi/brisk/compare/v0.4.6...v0.4.7
 [0.4.6]: https://github.com/tomperi/brisk/compare/v0.4.5...v0.4.6
 [0.4.5]: https://github.com/tomperi/brisk/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/tomperi/brisk/compare/v0.4.3...v0.4.4
