@@ -124,7 +124,7 @@ function renderLabelBar(visible) {
 
 let canEdit = false;
 let editing = null; // the name of the site whose labels are open for editing
-let labelError = null; // { site, text }: shown only in that site's editor
+let labelError = null; // { site, text, typed }: shown on that site's row until its editor closes
 let draft = { site: null, value: '' }; // what the user is typing, kept across renders
 let saving = Promise.resolve(); // label changes go one at a time, so responses land in order
 let savedDuringLoad = null; // Map(name → labels) of saves that land while load() fetches
@@ -138,8 +138,9 @@ window.briskWhoami?.then((user) => {
 
 function toggleEditing(name) {
   editing = editing === name ? null : name;
-  labelError = null;
-  draft = { site: editing, value: '' };
+  // A failed save on a row the user left waits there, with what they typed.
+  labelError = editing && labelError?.site === editing ? labelError : null;
+  draft = { site: editing, value: labelError?.typed ?? '' };
   focusLabelInput = editing !== null;
   focusEditButton = editing === null ? name : null;
   render();
@@ -167,7 +168,7 @@ async function saveLabels(site, change, typed) {
   } catch {
     error = "couldn't reach the server — try again";
   }
-  if (error) labelError = { site: site.name, text: error };
+  if (error) labelError = { site: site.name, text: error, typed };
   else if (labelError?.site === site.name) labelError = null;
   // A saved add clears the input only if it still holds what was sent.
   if (!error && typed && draft.site === site.name && draft.value === typed) draft.value = '';
@@ -287,15 +288,18 @@ function render() {
       if (editing === site.name) {
         li.classList.add('editing');
         li.append(labelEditor(site));
-      } else if (site.labels?.length) {
+      } else if (site.labels?.length || labelError?.site === site.name) {
         const labels = document.createElement('span');
         labels.className = 'labels';
-        for (const label of site.labels) {
+        for (const label of site.labels ?? []) {
           const tag = labelButton(label, selected.has(label) ? 'label on' : 'label');
           tag.title = selected.has(label)
             ? `stop filtering by ${label}`
             : `only sites labelled ${label}`;
           labels.append(tag);
+        }
+        if (labelError?.site === site.name) {
+          labels.append(cell('label-error', `${labelError.text} — open labels to retry`));
         }
         li.append(labels);
       }
