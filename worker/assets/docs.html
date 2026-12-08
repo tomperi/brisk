@@ -189,7 +189,12 @@ const stop = posts.subscribe({
       </p>
       <pre><code>const user = await brisk.me();
 // { email: 'sam@yourco.com', name: 'Sam', picture: '…' }
-// rejects with a 401 for signed-out visitors on a public instance</code></pre>
+// rejects with a 401 for signed-out visitors on a public instance
+
+const { users, next } = await brisk.users({ q: 'sam' });
+// one page of the people who have signed in, best match first (exact, prefix, then fuzzy):
+// users: [{ email, name, picture?, lastSeen, handle }, …]
+// next: pass it back as { cursor: next } for the following page; null on the last one</code></pre>
 
       <h2 id="ai"><a href="#ai">AI</a></h2>
       <p>
@@ -231,16 +236,25 @@ room.leave();</code></pre>
       </p>
       <pre><code>{ "name": "my-site", "plugins": { "comments": false } }</code></pre>
       <p>
-        <strong>Comments</strong> (on by default) lets teammates leave feedback on any element.
-        Notes start as local drafts (copy them as markdown for an agent — drafts sit in the
-        browser's localStorage, which path-mode sites share, so local ≠ private); publish to share
-        with realtime + a best-effort audit trail. Drive it from the terminal — the same verbs an
-        agent uses:
+        <strong>Comments</strong> (on by default) lets teammates leave feedback on any element. A
+        note posts when you submit it and shows to teammates live, with a best-effort audit trail.
+        Drive it from the terminal — the same verbs an agent uses:
       </p>
       <pre><code>brisk plugin comments list   my-site        # open feedback, as a table
 brisk plugin comments export my-site        # markdown an agent can act on
 brisk plugin comments reply  my-site &lt;id&gt; "fixed it"
-brisk plugin comments resolve my-site &lt;id&gt;</code></pre>
+brisk plugin comments resolve my-site &lt;id&gt;
+brisk plugin comments mentions              # comments that @mention you, on any site
+brisk plugin comments listen  my-site codex 25        # an agent loop: threads waiting for @codex (or @agent)
+brisk plugin comments reply   my-site &lt;id&gt; "done" codex  # answer as that agent</code></pre>
+      <p>
+        Type <code>@</code> in a comment to tag a teammate; they see it in their Mentions list on
+        the dashboard. Tag a coding agent (<code>@claude</code>, <code>@codex</code>,
+        <code>@opencode</code>, <code>@gemini</code>, <code>@cursor</code>, <code>@copilot</code>)
+        and a teammate's session of it, running the Brisk skill, follows the thread: it answers
+        every new message there and can edit and redeploy the site. <code>@agent</code> goes to
+        whichever listening agent takes it first.
+      </p>
       <p>
         The comments panel lists the threads on the page (or the whole site), unread first: open one
         to read and answer its replies, resolve, reopen or delete it, or mark it unread to come back

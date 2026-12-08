@@ -399,6 +399,7 @@ Full reference lives on your instance at `/docs`. The shape of it:
 | ------------------------------ | ------------------------------------------------------------------------------- |
 | `brisk.db.collection(name)`    | Schemaless JSON docs: `create / list / get / update / set / delete / subscribe` |
 | `brisk.me()`                   | `{ email, name, picture }` of whoever is looking at the page                    |
+| `brisk.users({ q, cursor })`   | A page of the people who have signed in, searched by name or email (fuzzy)      |
 | `brisk.ai.chat(prompt, opts?)` | LLM calls proxied through the server's keys                                     |
 | `brisk.fs.upload(files)`       | Permanent URLs for user uploads                                                 |
 | `brisk.channel(name)`          | Realtime messaging + presence per site                                          |
@@ -427,11 +428,9 @@ Sites opt in via `brisk.json`; each plugin is `mandatory`, on-by-`default`, or
 element, leave a note. Select text first and the comment quotes those exact
 words — highlighted on the page, found again after a redeploy (when the words
 are gone it falls back to the element and says so); a plain click pins the
-comment where you clicked. Comments start as **local drafts** (localStorage — copy
-them as markdown to hand an agent, zero server writes; note drafts are local to
-the browser, not private — on a path-mode instance every site shares one
-origin's storage), and you **publish** when you want to share. Published
-comments are teammate-visible with realtime updates and a best-effort,
+comment where you clicked. A comment posts when you submit it: teammates and
+any agent you tag see it at once, and comments update live on every site (a
+reply, an agent's included, shows without a reload), with a best-effort,
 append-only audit trail, and they're reachable from the CLI so an agent can
 close the loop:
 
@@ -441,7 +440,20 @@ brisk plugin comments export my-site        # markdown an agent can act on: quot
 brisk plugin comments reply  my-site <id> "fixed — sentence-cased the heading"
 brisk plugin comments resolve my-site <id>
 brisk plugin comments react   my-site <id> ✅   # 👍 ❤️ 😂 🎉 👀 ✅ ❓ 🔥
+brisk plugin comments mentions              # comments on any site that @mention you
+brisk plugin comments listen  my-site codex 25  # an agent loop: threads waiting for @codex (or @agent)
+brisk plugin comments reply   my-site <id> "done" codex  # answer as that agent
 ```
+
+**Tags.** Type `@` in a comment to tag a teammate — the picker lists everyone
+who has signed in. Tagged people see it in a Mentions list on the dashboard and
+in the widget. Tag a coding agent — `@claude`, `@codex`, `@opencode`,
+`@gemini`, `@cursor` or `@copilot` — and a teammate's session of it (the
+Brisk skill, told to listen on the site) follows that thread: it answers every
+new message there, edits and redeploys the site when asked, and posts as that
+agent on behalf of whoever runs it. `@agent` goes to whichever listening agent
+session takes it first. The widget shows which agents are listening. A session
+stops after 30 idle minutes, or when its owner stops it.
 
 Select text on a page and a small bar offers **Comment** or **React**: a
 reaction drops one of eight emoji on those words at once, and every comment and

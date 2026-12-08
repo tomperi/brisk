@@ -4,6 +4,7 @@ import { createApp, siteUrl } from '../src/app';
 import { isValidSiteName, listDeploys, siteFromHost } from '../src/sites';
 import { buildCloudflarePlatform } from '../src/platform/cloudflare/platform';
 import { version } from '../package.json';
+import { runServingParity } from './parity/suite';
 
 const HOST = 'http://localhost';
 
@@ -799,6 +800,9 @@ describe('file uploads', () => {
   });
 });
 
+// The same range assertions the Node assembly runs, here against R2.
+runServingParity((path, init) => SELF.fetch(`${HOST}${path}`, init));
+
 describe('ai', () => {
   it('explains itself when no provider is configured', async () => {
     const res = await SELF.fetch(`${HOST}/api/ai/chat`, {
@@ -946,6 +950,32 @@ describe('realtime websocket', () => {
     expect(await next()).toMatchObject({
       event: 'update',
       doc: { id: 'chosen', text: 'replaced' },
+    });
+
+    ws.close();
+  });
+
+  it('pushes a comment made by the comments action to a socket opened with ?site=', async () => {
+    const site = 'ws-comments';
+    await SELF.fetch(`${HOST}/api/deploy/${site}`, {
+      method: 'POST',
+      body: deployForm({ 'index.html': '<h1>x</h1>' }),
+    });
+    const { ws, next } = await openSocket(site);
+    expect((await next()).t).toBe('hello');
+    ws.send(JSON.stringify({ t: 'db:sub', collection: '_plugin:comments' }));
+
+    const res = await SELF.fetch(`${HOST}/api/plugins/comments/actions/create`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ args: { site, text: 'live on every site' } }),
+    });
+    expect(res.status).toBe(200);
+    expect(await next()).toMatchObject({
+      t: 'db',
+      collection: '_plugin:comments',
+      event: 'create',
+      doc: { text: 'live on every site', createdBy: 'Dev' },
     });
 
     ws.close();

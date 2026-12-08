@@ -8,6 +8,43 @@ releases are published to
 
 ## [Unreleased]
 
+## [0.4.6] - 2026-12-08
+
+### Removed
+
+- **Comments** — the notice for comment drafts saved before 0.4.5 is gone.
+  Drafts that a browser still holds stay in its local storage and are no
+  longer shown.
+
+### Fixed
+
+- **Video and audio** — a video or audio file on a site can be seeked. Site
+  files and uploads answer a `Range` request with the bytes it asked for; the
+  whole file used to come back, which left the player's scrubber nowhere to
+  jump to.
+- **Reloads** — reloading a site no longer downloads files the browser
+  already has. A file that hasn't changed since the last visit is answered with
+  a `304` and no body, where every reload used to send it again in full. That
+  includes the page itself for signed-in viewers, whose pages carry the plugin
+  widgets.
+
+## [0.4.5] - 2026-11-29
+
+### Changed
+
+- **Comments** — a comment posts when you submit it. There is no local draft
+  and no Publish step, so an agent you tag sees the comment at once. Drafts
+  saved by an older version show as one notice in the panel, to publish or
+  discard.
+
+### Fixed
+
+- **Comments** — comments update live on every site, not only on sites that
+  load `/brisk.js`. A reply, an agent's included, used to show only after a
+  reload there.
+
+## [0.4.4] - 2026-11-29
+
 ### Added
 
 - **Update notice** — the CLI prints a note (on stderr, once per run) when the
@@ -44,11 +81,48 @@ releases are published to
   (`GET /api/labels/suggested`) names the existing labels that fit a site, or
   says none does. Jev answers it, on instances that set the new optional
   `TYPESAFE_API_KEY`; without the key the route answers 501.
+- **Whole-page comments** — the comments panel has an **On this page** button
+  for a comment about the page itself, with no element to pick.
+- **People** — Brisk keeps a list of everyone who has signed in, with their
+  sign-in picture. `GET /api/users?q=&cursor=&limit=` and
+  `brisk.users({ q, cursor, limit })` return it a page at a time (20 by
+  default, up to 100), searched on the server: an exact email or handle first,
+  then a prefix of the email, the name or a word in it, then the letters in
+  order (fuzzy). The dashboard lists and searches it, and it feeds the comment
+  `@` picker. Avatars in comments show the picture; agent posts show the
+  agent's logo.
+- **Comments** — tag a teammate with `@name` in a comment or reply. Tagged
+  people see it in a Mentions list on the dashboard and as a badge in the
+  widget; `brisk plugin comments mentions` lists them in the terminal.
+- **Comments** — tag a coding agent (`@claude`, `@codex`, `@opencode`,
+  `@gemini`, `@cursor`, `@copilot`) and a session of it running the Brisk
+  skill follows that thread: it answers every new message, edits and
+  redeploys the site when asked, and posts as that agent on behalf of whoever
+  runs it. `@agent` goes to whichever listening session claims it first. The
+  widget shows which agents are listening. The new
+  `brisk plugin comments listen <site> <agent> [wait]` verb is the loop's one call.
 
 ### Changed
 
 - **Dashboard** — a dropped folder's `brisk.json` is no longer uploaded as part
   of the site, matching `brisk deploy`.
+
+### Fixed
+
+- **Comments on hash-routed sites** — a `#/…` or `#!/…` route is now part of a
+  comment's page, so each route shows only its own comments, and "All pages"
+  groups them by route. Before, every route showed every comment, pinned to
+  whatever element its selector found there. A plain `#section` link still
+  counts as the same page. New comments also store the route they were made on
+  (`route`, a new optional arg of `brisk plugin comments create`), so one
+  made where the URL has no route stays there too, and one made on `/pricing`
+  no longer shows on `/pricing?tab=2`. Comments saved before this still show
+  on every query and route of their path.
+- **Comments on another page** — clicking one now also opens it after a route
+  change that keeps the page loaded, not only after a full reload.
+- **Corner pins** — whole-page pins, and pins whose element is gone, stack down
+  from the top-left corner instead of covering each other; a pin whose element
+  is gone says so in its tooltip.
 
 ## [0.4.3] - 2026-11-14
 
@@ -359,7 +433,10 @@ releases are published to
 - `@usebrisk/cli` and `@usebrisk/sdk` published to npm, cut in lockstep by a
   tag-driven release workflow.
 
-[unreleased]: https://github.com/tomperi/brisk/compare/v0.4.3...HEAD
+[unreleased]: https://github.com/tomperi/brisk/compare/v0.4.6...HEAD
+[0.4.6]: https://github.com/tomperi/brisk/compare/v0.4.5...v0.4.6
+[0.4.5]: https://github.com/tomperi/brisk/compare/v0.4.4...v0.4.5
+[0.4.4]: https://github.com/tomperi/brisk/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/tomperi/brisk/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/tomperi/brisk/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/tomperi/brisk/compare/v0.4.0...v0.4.1

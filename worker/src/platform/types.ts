@@ -9,12 +9,21 @@ import type { User } from '../env';
 
 // ---- storage (R2 ↔ S3 ↔ filesystem) --------------------------------------
 
+/** A slice of an object: from `offset` for `length` bytes (to the end when
+ *  omitted), or its last `suffix` bytes. */
+export type RangeRequest = { offset: number; length?: number } | { suffix: number };
+
 export interface StoredObject {
   body: ReadableStream;
   /** Stored Content-Type, if any was recorded on write. */
   contentType?: string;
   etag: string;
+  /** Size of the whole object, whichever part of it `body` carries. */
   size: number;
+  /** The slice `body` carries. Absent means `body` is the whole object — which
+   *  is also the right answer to a range the adapter cannot serve, so an
+   *  adapter without range support is slower, never wrong. */
+  range?: { offset: number; length: number };
 }
 
 export interface ListedObject {
@@ -29,7 +38,7 @@ export interface ListResult {
 }
 
 export interface Storage {
-  get(key: string): Promise<StoredObject | null>;
+  get(key: string, opts?: { range?: RangeRequest }): Promise<StoredObject | null>;
   put(
     key: string,
     body: ReadableStream | ArrayBuffer,

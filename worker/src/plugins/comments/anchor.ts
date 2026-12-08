@@ -72,7 +72,7 @@ export function parseAnchor(raw: RawAnchor): Anchor {
   return { kind: 'text', selector, quote: { exact, prefix, suffix }, point };
 }
 
-/** Total read of a stored doc or draft: a record parseAnchor rejects degrades
+/** Total read of a stored record: one parseAnchor rejects degrades
  *  to its selector alone. */
 export function anchorOfRecord(rec: RawAnchor): Anchor {
   try {

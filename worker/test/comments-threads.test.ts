@@ -4,11 +4,12 @@ import {
   canonicalPath,
   isNewReply,
   newReplyCount,
+  onPage,
   pageHref,
   panelView,
   parseFilter,
   pinShown,
-  type Draft,
+  routeOf,
   type Expanded,
   type StoredDoc,
 } from '../src/plugins/comments/threads';
@@ -25,18 +26,9 @@ const doc = (id: string, email: string, minute: number, extra: Record<string, un
     page: '/',
     ...extra,
   }) as StoredDoc;
-const draft = (id: string, minute: number, page = '/'): Draft => ({
-  id,
-  text: `draft ${id}`,
-  page,
-  label: 'p',
-  textSnippet: '',
-  html: '',
-  createdAt: at(minute),
-});
 const rankOf = (t: { page: string }) => (t.page === '/' ? 0 : -1);
-const threadsOf = (docs: StoredDoc[], seen: Record<string, string> = {}, drafts: Draft[] = []) =>
-  buildThreads({ site: 's', drafts, docs, seen, me: ME });
+const threadsOf = (docs: StoredDoc[], seen: Record<string, string> = {}) =>
+  buildThreads({ site: 's', docs, seen, me: ME });
 const ids = (view: ReturnType<typeof panelView>) =>
   view.groups.flatMap((g) => g.threads.map((t) => t.id));
 
@@ -52,40 +44,31 @@ describe('buildThreads', () => {
     expect(t!.activityAt).toBe(at(5));
   });
 
-  it('marks unread from the seen stamps and never a draft', () => {
-    const threads = threadsOf(
-      [doc('a', 'ana@example.com', 0), doc('b', 'ana@example.com', 1)],
-      { a: at(3) },
-      [draft('d', 2)],
-    );
+  it('marks unread from the seen stamps', () => {
+    const threads = threadsOf([doc('a', 'ana@example.com', 0), doc('b', 'ana@example.com', 1)], {
+      a: at(3),
+    });
     expect(Object.fromEntries(threads.map((t) => [t.id, t.unread]))).toEqual({
       a: false,
       b: true,
-      d: false,
     });
   });
 
-  it('numbers published threads once per site by creation, then drafts after them', () => {
-    const threads = threadsOf(
-      [
-        doc('c', ME, 3, { page: '/pricing' }),
-        doc('a', ME, 0),
-        doc('b', 'ana@example.com', 1, { deleted: true }),
-        doc('tie-y', 'bo@example.com', 2),
-        doc('tie-x', 'ana@example.com', 2, { resolved: true }),
-        doc('r', 'ana@example.com', 4, { parentId: 'a' }),
-      ],
-      {},
-      [draft('d2', 9), draft('d1', 1)],
-    );
+  it('numbers threads once per site by creation', () => {
+    const threads = threadsOf([
+      doc('c', ME, 3, { page: '/pricing' }),
+      doc('a', ME, 0),
+      doc('b', 'ana@example.com', 1, { deleted: true }),
+      doc('tie-y', 'bo@example.com', 2),
+      doc('tie-x', 'ana@example.com', 2, { resolved: true }),
+      doc('r', 'ana@example.com', 4, { parentId: 'a' }),
+    ]);
     expect(Object.fromEntries(threads.map((t) => [t.id, t.num]))).toEqual({
       a: 1,
       b: 2,
       'tie-x': 3,
       'tie-y': 4,
       c: 5,
-      d1: 6,
-      d2: 7,
     });
   });
 
@@ -93,29 +76,16 @@ describe('buildThreads', () => {
     const of = (site: string) =>
       buildThreads({
         site,
-        drafts: [draft(`${site}-d`, 9)],
         docs: [doc(`${site}-a`, ME, 0), doc(`${site}-b`, ME, 1)],
         seen: {},
         me: ME,
       }).map((t) => [t.id, t.site, t.num]);
     expect([...of('a'), ...of('b')]).toEqual([
-      ['a-d', 'a', 3],
       ['a-a', 'a', 1],
       ['a-b', 'a', 2],
-      ['b-d', 'b', 3],
       ['b-a', 'b', 1],
       ['b-b', 'b', 2],
     ]);
-  });
-
-  it('keeps a published number when a draft is published after it', () => {
-    const before = threadsOf([doc('a', ME, 0), doc('b', 'ana@example.com', 5)], {}, [
-      draft('d', 3),
-    ]);
-    const after = threadsOf([doc('a', ME, 0), doc('b', 'ana@example.com', 5), doc('p', ME, 6)]);
-    expect(before.find((t) => t.id === 'b')!.num).toBe(2);
-    expect(after.find((t) => t.id === 'b')!.num).toBe(2);
-    expect(after.find((t) => t.id === 'p')!.num).toBe(3);
   });
 
   it('keeps reactions out of replies, activity and unread, and groups them per target', () => {
@@ -208,19 +178,6 @@ describe('panelView', () => {
     ]);
   });
 
-  it('lists drafts in scope under every filter and counts only published threads', () => {
-    const threads = threadsOf(docs, seen, [draft('mine', 12), draft('there', 13, '/pricing')]);
-    for (const filter of ['unread', 'open', 'resolved', 'deleted'] as const) {
-      expect(panelView(threads, { ...state, filter }, rankOf).drafts.map((t) => t.id)).toEqual([
-        'mine',
-      ]);
-    }
-    const site = panelView(threads, { ...state, scope: 'site' }, rankOf);
-    expect(site.drafts.map((t) => t.id)).toEqual(['mine', 'there']);
-    expect(ids(site)).not.toContain('mine');
-    expect(site.filterCounts.open).toBe(4);
-  });
-
   it('keeps a thread with no page out of this page group', () => {
     const view = panelView(
       threadsOf([doc('a', ME, 0), doc('b', ME, 1, { page: '' })]),
@@ -240,8 +197,7 @@ describe('panelView', () => {
       'b /s/b/x.html': 1,
       'a /s/a/f.html': 2,
     };
-    const of = (site: string, docs: StoredDoc[]) =>
-      buildThreads({ site, drafts: [], docs, seen: {}, me: ME });
+    const of = (site: string, docs: StoredDoc[]) => buildThreads({ site, docs, seen: {}, me: ME });
     const threads = [
       ...of('a', [
         doc('elsewhere', ME, 9, { page: '/s/a/other.html' }),
@@ -386,5 +342,47 @@ describe('canonicalPath', () => {
     expect(pageHref(canonicalPath('/s/b/y.html', 'b', sub), 'b', sub)).toBe('/s/b/y.html');
     expect(pageHref('/x.html', 'a', sub)).toBe('/x.html');
     expect(pageHref('/s/b/y.html', 'b', path)).toBe('/s/b/y.html');
+  });
+});
+
+describe('routeOf', () => {
+  it('keeps a #/ or #!/ route and drops a plain anchor', () => {
+    expect(routeOf('#/access-reviews')).toBe('#/access-reviews');
+    expect(routeOf('#!/campaigns?tab=2')).toBe('#!/campaigns?tab=2');
+    expect(routeOf('#pricing')).toBe('');
+    expect(routeOf('#')).toBe('');
+    expect(routeOf('')).toBe('');
+  });
+});
+
+describe('onPage', () => {
+  const at = { page: '/s/a/?v=2#/reviews', bare: '/s/a/?v=2', path: '/s/a/' };
+  it('shows a comment only on its own route', () => {
+    expect(onPage({ page: '/s/a/?v=2#/reviews', route: '#/reviews' }, at)).toBe(true);
+    expect(onPage({ page: '/s/a/?v=2#/campaigns', route: '#/campaigns' }, at)).toBe(false);
+    expect(onPage({ page: '/s/a/#/reviews', route: '#/reviews' }, at)).toBe(false);
+  });
+  it('keeps a comment made where there was no route off the routes', () => {
+    expect(onPage({ page: '/s/a/?v=2', route: '' }, at)).toBe(false);
+    expect(onPage({ page: '/s/a/', route: '' }, at)).toBe(false);
+    expect(onPage({ page: '/s/a/?v=2', route: '' }, { ...at, page: at.bare })).toBe(true);
+  });
+  it('shows a comment saved before routes counted on every query and route of its path', () => {
+    expect(onPage({ page: '/s/a/?v=2' }, at)).toBe(true);
+    expect(onPage({ page: '/s/a/' }, at)).toBe(true);
+    expect(onPage({ page: '/s/b/' }, at)).toBe(false);
+  });
+});
+
+describe('buildThreads route', () => {
+  it('carries a stored route, and none for a comment saved before routes counted', () => {
+    const [routed, old] = buildThreads({
+      site: 's',
+      docs: [doc('r', ME, 0, { page: '/#/a', route: '#/a' }), doc('o', ME, 1)],
+      seen: {},
+      me: ME,
+    });
+    expect(routed!.route).toBe('#/a');
+    expect(old!.route).toBeUndefined();
   });
 });

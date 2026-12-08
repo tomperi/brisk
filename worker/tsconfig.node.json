@@ -13,6 +13,7 @@
     "src/index.cf.ts",
     "src/platform/cloudflare",
     "src/plugins/**/widget.ts",
-    "src/plugins/**/site-comments.ts"
+    "src/plugins/**/site-comments.ts",
+    "src/plugins/**/room-socket.ts"
   ]
 }

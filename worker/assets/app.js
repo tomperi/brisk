@@ -402,4 +402,156 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
-load();
+const sitesLoaded = load();
+
+// ---- mentions & people (members only) --------------------------------------
+
+/** The page as seen from inside its site: `/s/<name>/about` reads as `/about`. */
+function sitePath(page, siteUrl) {
+  const prefix = siteUrl ? new URL(siteUrl).pathname.replace(/\/$/, '') : '';
+  const path = page || '/';
+  return prefix && path.startsWith(`${prefix}/`) ? path.slice(prefix.length) : path;
+}
+
+/** Mirrors the widget's mentionHref: a `?brisk-comment=<id>` query (a hash
+ *  route owns the hash), and a path-form site URL (`/s/<name>/`) may or may not
+ *  already prefix the stored page. */
+function mentionHref(m, siteUrl) {
+  const base = new URL(siteUrl);
+  const page = m.page || '/';
+  const full = page.startsWith(base.pathname)
+    ? page
+    : `${base.pathname.replace(/\/$/, '')}/${page.replace(/^\//, '')}`;
+  const h = full.indexOf('#');
+  const path = h < 0 ? full : full.slice(0, h);
+  const hash = h < 0 ? '' : full.slice(h);
+  const link = `brisk-comment=${encodeURIComponent(m.threadId)}`;
+  return `${base.origin}${path}${path.includes('?') ? '&' : '?'}${link}${hash}`;
+}
+
+const MENTIONS_SHOWN = 8;
+
+async function loadMentions() {
+  const manifest = await fetch('/api/plugins/comments')
+    .then((r) => (r.ok ? r.json() : null))
+    .catch(() => null);
+  if (!manifest?.actions?.mentions) return;
+  const res = await fetch('/api/plugins/comments/actions/mentions', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ args: {} }),
+  });
+  if (!res.ok) {
+    console.warn(`[dashboard] mentions unavailable: ${res.status}`);
+    return;
+  }
+  const { result } = await res.json();
+  const mentions = Array.isArray(result) ? result : [];
+  await sitesLoaded;
+  const urls = new Map(sites.map((s) => [s.name, s.url]));
+
+  const unread = mentions.filter((m) => m.unread).length;
+  $('mentions-count').textContent = !mentions.length
+    ? 'no mentions yet — write @name in a comment to tag a teammate'
+    : unread
+      ? `${unread} unread ${unread === 1 ? 'mention' : 'mentions'} of you`
+      : 'mentions of you, all read';
+  $('mention-list').replaceChildren(
+    ...mentions.slice(0, MENTIONS_SHOWN).map((m) => {
+      const li = document.createElement('li');
+      li.className = `mention-row${m.unread ? ' unread' : ''}`;
+
+      const dot = cell('dot', '');
+      dot.setAttribute('aria-label', m.unread ? 'unread' : 'read');
+      const url = urls.get(m.site);
+      const where = document.createElement(url ? 'a' : 'span');
+      where.className = 'name';
+      if (url) where.href = mentionHref(m, url);
+      where.textContent = `${m.site}${sitePath(m.page, url)}`;
+      const who = cell('meta by', m.author || m.email);
+      const text = cell('snippet', m.text);
+      text.title = m.text;
+      const when = cell('meta', timeAgo(m.createdAt));
+
+      li.append(dot, where, who, text, when);
+      return li;
+    }),
+  );
+  $('mention-list').hidden = !mentions.length;
+  $('mentions-section').hidden = false;
+}
+
+const PEOPLE_PAGE = 12;
+
+/** A face for a person row: the sign-in picture, or initials when there is none. */
+function face(u) {
+  const span = cell('face', (u.name || u.email).trim().slice(0, 1).toUpperCase());
+  if (/^https:\/\//.test(u.picture || '')) {
+    const img = document.createElement('img');
+    img.src = u.picture;
+    img.alt = '';
+    img.loading = 'lazy';
+    img.referrerPolicy = 'no-referrer';
+    img.addEventListener('error', () => img.remove());
+    span.append(img);
+  }
+  return span;
+}
+
+/** People, a page at a time from GET /api/users, searched on the server: the
+ *  dashboard never holds the whole org. */
+function loadPeople() {
+  let q = '';
+  let next = null;
+  let asked = 0;
+  const row = (u) => {
+    const li = document.createElement('li');
+    li.className = 'person-row';
+    const email = cell('meta by', u.email);
+    email.title = u.email;
+    li.append(
+      face(u),
+      cell('name', u.name || u.email),
+      email,
+      cell('meta', `seen ${timeAgo(u.lastSeen)}`),
+    );
+    return li;
+  };
+  const page = async (more) => {
+    const ask = ++asked;
+    const params = new URLSearchParams({ limit: String(PEOPLE_PAGE) });
+    if (q) params.set('q', q);
+    if (more && next) params.set('cursor', next);
+    const res = await fetch(`/api/users?${params}`);
+    if (!res.ok) throw new Error(`/api/users: ${res.status}`);
+    const body = await res.json();
+    if (ask !== asked) return;
+    const users = body.users || [];
+    if (!more && !q && !users.length) return;
+    next = body.next || null;
+    if (more) $('people-list').append(...users.map(row));
+    else $('people-list').replaceChildren(...users.map(row));
+    $('people-count').textContent =
+      !more && q && !users.length ? `no one matches "${q}"` : 'people';
+    $('people-more').hidden = !next;
+    $('people-section').hidden = false;
+  };
+  const warn = (err) => console.warn('[dashboard] people unavailable:', err);
+  $('people-more').textContent = 'show more';
+  $('people-more').addEventListener('click', () => page(true).catch(warn));
+  let typing;
+  $('people-filter').addEventListener('input', (e) => {
+    clearTimeout(typing);
+    typing = setTimeout(() => {
+      q = e.target.value.trim();
+      page(false).catch(warn);
+    }, 150);
+  });
+  return page(false);
+}
+
+window.briskWhoami.then((user) => {
+  if (!user) return;
+  loadMentions().catch((err) => console.warn('[dashboard] mentions unavailable:', err));
+  loadPeople().catch((err) => console.warn('[dashboard] people unavailable:', err));
+});

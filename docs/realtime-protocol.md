@@ -4,9 +4,11 @@ JSON messages over one websocket per page, `GET /api/ws` (query `?site=` in
 path mode). The worker routes the upgrade to the site's `SiteRoom` Durable
 Object with the authenticated user attached as the `x-brisk-user` header.
 
-Producers/consumers: `worker/src/room.ts` (server) and `sdk/src/brisk.ts`
-(client). Change one, change both — there is no schema enforcement beyond
-these two files agreeing.
+Producers/consumers: `worker/src/room.ts` (server), and two clients:
+`sdk/src/brisk.ts` and the comments widget's
+`worker/src/plugins/comments/room-socket.ts` (one socket per site on screen,
+db events only). Change one, change all — there is no schema enforcement
+beyond these files agreeing.
 
 ## Client → server
 

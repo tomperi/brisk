@@ -1,5 +1,6 @@
 import { contentType } from './mime';
 import type { Platform } from './platform/types';
+import { serveStored } from './range';
 
 export interface SiteInfo {
   name: string;
@@ -258,12 +259,14 @@ async function lonePage(platform: Platform, site: string, deploy: string): Promi
 
 /**
  * Serve `path` from a site's live deploy in R2, resolving directory indexes
- * and extensionless paths (`/about` → `/about.html`).
+ * and extensionless paths (`/about` → `/about.html`). `request` carries the
+ * caller's `Range`/`If-Range`, so a video or audio file can be seeked.
  */
 export async function serveSite(
   platform: Platform,
   site: string,
   path: string,
+  request?: Headers,
 ): Promise<Response | null> {
   const deploy = await activeDeploy(platform, site);
   if (!deploy) return null;
@@ -274,13 +277,14 @@ export async function serveSite(
   const candidates = clean ? [clean, `${clean}/index.html`, `${clean}.html`] : ['index.html'];
 
   const serve = async (candidate: string): Promise<Response | null> => {
-    const object = await platform.storage.get(prefix + candidate);
-    if (!object) return null;
-    const headers = new Headers();
-    headers.set('content-type', object.contentType ?? contentType(candidate));
-    headers.set('etag', object.etag);
-    headers.set('cache-control', 'no-cache');
-    return new Response(object.body, { headers });
+    const res = await serveStored(
+      platform.storage,
+      prefix + candidate,
+      request,
+      (stored) => stored ?? contentType(candidate),
+    );
+    res?.headers.set('cache-control', 'no-cache');
+    return res;
   };
 
   for (const candidate of candidates) {

@@ -273,6 +273,61 @@ describe('visibility=public (demo mode)', () => {
     expect(member.headers.get('cache-control')).toBe('no-cache');
   });
 
+  it('seeks for visitors without the cache ever holding a slice', async () => {
+    const clip = '0123456789'.repeat(10);
+    const form = new FormData();
+    form.append('files', new File(['<h1>demo</h1>'], 'index.html'));
+    form.append('files', new File([clip], 'clip.mp4'));
+    await fetchAs(publicEnv, '/api/deploy/seekable', {
+      method: 'POST',
+      headers: { authorization: 'Bearer ci-token' },
+      body: form,
+    });
+    const slice = () =>
+      fetchAs(publicEnv, '/s/seekable/clip.mp4', { headers: { range: 'bytes=10-19' } });
+
+    // A slice first, against a cold cache: were it stored under the file's key,
+    // the next visitor would be handed ten bytes as the whole video.
+    const cold = await slice();
+    expect(cold.status).toBe(206);
+    expect(await cold.text()).toBe(clip.slice(10, 20));
+
+    const whole = await fetchAs(publicEnv, '/s/seekable/clip.mp4');
+    expect(whole.status).toBe(200);
+    expect(whole.headers.get('cache-control')).toBe('public, max-age=300');
+    expect(await whole.text()).toBe(clip);
+
+    // And with the whole file now cached, a seek still gets its slice.
+    const warm = await slice();
+    expect(warm.status).toBe(206);
+    expect(warm.headers.get('content-range')).toBe('bytes 10-19/100');
+    expect(await warm.text()).toBe(clip.slice(10, 20));
+  });
+
+  it('304s a visitor who already holds the file, cached copy or not', async () => {
+    const form = new FormData();
+    form.append('files', new File(['body{}'], 'style.css'));
+    await fetchAs(publicEnv, '/api/deploy/revalidated', {
+      method: 'POST',
+      headers: { authorization: 'Bearer ci-token' },
+      body: form,
+    });
+    const first = await fetchAs(publicEnv, '/s/revalidated/style.css');
+    const etag = first.headers.get('etag')!;
+    expect(await first.text()).toBe('body{}');
+
+    // The second request is answered from the visitor cache; the tag on the
+    // cached copy is what the check compares.
+    for (const turn of ['miss', 'hit']) {
+      const again = await fetchAs(publicEnv, '/s/revalidated/style.css', {
+        headers: { 'if-none-match': etag },
+      });
+      expect(again.status, turn).toBe(304);
+      expect(again.headers.get('cache-control'), turn).toBe('public, max-age=300');
+      expect(await again.text(), turn).toBe('');
+    }
+  });
+
   it('lets visitors list sites for the dashboard', async () => {
     const res = await fetchAs(publicEnv, '/api/sites');
     expect(res.status).toBe(200);

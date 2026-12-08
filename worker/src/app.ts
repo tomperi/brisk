@@ -36,9 +36,11 @@ import {
 import type { AppEnv, Env } from './env';
 import { version } from '../package.json';
 import type { DbEvent, Platform } from './platform/types';
+import { notModified, parseRange, serveStored } from './range';
 import { PLUGINS } from './plugins';
 import { resolveEnabled, withMandatory } from './plugins/resolve';
 import { registerPluginRoutes } from './plugins/routes';
+import { recordUser, searchUsers, UserSearchError } from './users';
 import { injectWidgets } from './plugins/inject';
 import { PLUGIN_COLLECTION_PREFIX, type Plugin } from './plugins/types';
 
@@ -199,9 +201,34 @@ export function createApp(
 
   app.use('*', auth());
 
+  app.use('*', async (c, next) => {
+    c.var.platform.waitUntil(
+      recordUser(c.var.platform.db, c.var.user).catch((err: unknown) =>
+        console.error('[brisk] could not record user (is migration 0006 applied?):', err),
+      ),
+    );
+    return next();
+  });
+
   // ---- identity ----------------------------------------------------------
 
   app.get('/api/me', (c) => c.json(c.var.user));
+
+  app.get('/api/users', async (c) => {
+    const limit = c.req.query('limit');
+    try {
+      return c.json(
+        await searchUsers(c.var.platform.db, {
+          q: c.req.query('q'),
+          cursor: c.req.query('cursor'),
+          limit: limit === undefined ? undefined : Number(limit),
+        }),
+      );
+    } catch (err) {
+      if (err instanceof UserSearchError) return c.json({ error: err.message }, 400);
+      throw err;
+    }
+  });
 
   // Behind the auth gate on purpose: `brisk login` needs the user resolved.
   // GET confirms (consent page for browser sessions); POST mints the token.
@@ -332,18 +359,20 @@ export function createApp(
 
   app.get('/files/:site/:id/:name', async (c) => {
     const { site, id, name } = c.req.param();
-    const object = await c.var.platform.storage.get(`uploads/${site}/${id}/${name}`);
-    if (!object) return c.notFound();
-    const headers = new Headers();
-    if (object.contentType) headers.set('content-type', object.contentType);
-    headers.set('etag', object.etag);
-    headers.set('cache-control', 'public, max-age=31536000, immutable');
+    const res = await serveStored(
+      c.var.platform.storage,
+      `uploads/${site}/${id}/${name}`,
+      c.req.raw.headers,
+      (stored) => stored,
+    );
+    if (!res) return c.notFound();
+    res.headers.set('cache-control', 'public, max-age=31536000, immutable');
     // Uploads carry a client-supplied Content-Type and are served from the apex
     // origin. Never let one render inline as a document: don't sniff, and force
     // a download. Subresource use (<img>, <script src>) is unaffected.
-    headers.set('x-content-type-options', 'nosniff');
-    headers.set('content-disposition', 'attachment');
-    return new Response(object.body, { headers });
+    res.headers.set('x-content-type-options', 'nosniff');
+    res.headers.set('content-disposition', 'attachment');
+    return res;
   });
 
   // ---- ai ----------------------------------------------------------------
@@ -539,27 +568,34 @@ export function createApp(
 
   // ---- static serving ----------------------------------------------------
 
-  const serveSiteFor = (c: Context<AppEnv>, site: string, path: string): Promise<Response | null> =>
-    visitorCached(
-      c,
-      async () => {
-        const res = await serveSite(c.var.platform, site, path);
-        // Members get widgets; visitors (edge-cached, signed-out) never do — the
-        // widget is behind auth, and comments are internal review tooling.
-        if (!res || isVisitor(c.var.user)) return res;
-        // A legacy site (plugins column NULL) never had a set resolved; fall back
-        // to the registry defaults so default-on plugins appear without a
-        // re-deploy. An explicit stored [] (opt-out) is respected as-is.
-        const stored =
-          (await sitePlugins(c.var.platform, site)).plugins ?? resolveEnabled(plugins, {});
-        // Fold in any (now-)mandatory plugin the stored set predates, so
-        // "mandatory is always on" holds without a redeploy.
-        const enabled = withMandatory(plugins, stored);
-        return injectWidgets(res, plugins, enabled, site);
-      },
-      300,
-      site,
-    );
+  const serveSiteFor = async (
+    c: Context<AppEnv>,
+    site: string,
+    path: string,
+  ): Promise<Response | null> => {
+    const build = async (): Promise<Response | null> => {
+      const res = await serveSite(c.var.platform, site, path, c.req.raw.headers);
+      // Members get widgets; visitors (edge-cached, signed-out) never do — the
+      // widget is behind auth, and comments are internal review tooling.
+      if (!res || isVisitor(c.var.user)) return res;
+      // A legacy site (plugins column NULL) never had a set resolved; fall back
+      // to the registry defaults so default-on plugins appear without a
+      // re-deploy. An explicit stored [] (opt-out) is respected as-is.
+      const stored =
+        (await sitePlugins(c.var.platform, site)).plugins ?? resolveEnabled(plugins, {});
+      // Fold in any (now-)mandatory plugin the stored set predates, so
+      // "mandatory is always on" holds without a redeploy.
+      const enabled = withMandatory(plugins, stored);
+      return injectWidgets(res, plugins, enabled, site);
+    };
+    // The visitor cache holds whole files under a key that ignores Range, so a
+    // slice must neither be stored there (it would be served as the full file)
+    // nor answered from it. A seek goes to storage, uncached.
+    const res = parseRange(c.req.header('range'))
+      ? await build()
+      : await visitorCached(c, build, 300, site);
+    return res && notModified(c.req.raw.headers, res);
+  };
 
   // Plugin widget bundles: authed (see visitorAllowed), served from worker
   // assets at /plugins/<id>/widget.js — the one fixed name the widget builder
