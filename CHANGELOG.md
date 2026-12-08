@@ -8,6 +8,12 @@ releases are published to
 
 ## [Unreleased]
 
+### Removed
+
+- **Comments** — the notice for comment drafts saved before 0.4.5 is gone.
+  Drafts that a browser still holds stay in its local storage and are no
+  longer shown.
+
 ### Fixed
 
 - **Video and audio** — a video or audio file on a site can be seeked. Site
