@@ -417,6 +417,7 @@ export async function relabel(
   json: boolean,
 ): Promise<void> {
   const conn = resolveConnection(flags, process.cwd());
+  site = slugify(site);
   const given = list.split(',').filter((l) => l.trim());
   const info = await api<SiteInfo>(conn, `/api/sites/${encodeURIComponent(site)}/labels`, {
     method: action === 'set' ? 'PUT' : 'PATCH',
@@ -432,10 +433,13 @@ export async function relabel(
     : dim('no labels');
   console.log(`${green('✓')} ${bold(site)}  ${now}`);
   // Same name a deploy from here would use, so the note fires exactly when it matters.
-  if (
-    loadConfig(process.cwd()).labels !== undefined &&
-    resolveSite(process.cwd(), flags) === site
-  ) {
+  // The relabel is saved by now, so a brisk.json that cannot be read only skips the note.
+  let redeploySetsLabels = false;
+  try {
+    redeploySetsLabels =
+      loadConfig(process.cwd()).labels !== undefined && resolveSite(process.cwd(), flags) === site;
+  } catch {}
+  if (redeploySetsLabels) {
     console.log(
       `  ${yellow('note:')} ${dim('brisk.json here has "labels"; the next deploy from this folder sets those again')}`,
     );
