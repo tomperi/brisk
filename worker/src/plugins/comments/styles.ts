@@ -301,13 +301,6 @@ textarea::placeholder { color: var(--fg-muted); }
 }
 .hidden-unread:hover { background: var(--bg-subtle); color: var(--fg); }
 .hidden-unread .i { margin-left: auto; }
-.old-drafts { padding: 10px 20px; border-bottom: 1px solid var(--line); background: var(--bg-subtle); font-size: 12px; color: var(--fg-2); }
-.od-bar { display: flex; align-items: center; gap: 6px; }
-.od-bar span { margin-right: auto; }
-.old-drafts ul { list-style: none; margin: 6px 0 0; padding: 0; }
-.old-drafts li { display: flex; gap: 8px; line-height: 20px; white-space: nowrap; }
-.od-tx { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg); }
-.od-pg { max-width: 40%; overflow: hidden; text-overflow: ellipsis; color: var(--fg-muted); }
 .ft {
   display: flex; align-items: center; gap: 6px; padding: 10px 20px 10px 10px; flex: none;
   border-top: 1px solid var(--line); background: var(--bg);
