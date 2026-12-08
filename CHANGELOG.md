@@ -8,6 +8,8 @@ releases are published to
 
 ## [Unreleased]
 
+## [0.4.6] - 2026-12-08
+
 ### Removed
 
 - **Comments** — the notice for comment drafts saved before 0.4.5 is gone.
@@ -423,7 +425,8 @@ releases are published to
 - `@usebrisk/cli` and `@usebrisk/sdk` published to npm, cut in lockstep by a
   tag-driven release workflow.
 
-[unreleased]: https://github.com/tomperi/brisk/compare/v0.4.5...HEAD
+[unreleased]: https://github.com/tomperi/brisk/compare/v0.4.6...HEAD
+[0.4.6]: https://github.com/tomperi/brisk/compare/v0.4.5...v0.4.6
 [0.4.5]: https://github.com/tomperi/brisk/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/tomperi/brisk/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/tomperi/brisk/compare/v0.4.2...v0.4.3
