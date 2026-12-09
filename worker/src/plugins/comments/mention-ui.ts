@@ -12,11 +12,13 @@ import {
   type AgentId,
   type Person,
 } from './mentions';
+import type { EmojiMatch } from './emoji';
 import type { Thread } from './threads';
 
 export type PickOption =
   | { kind: 'agent'; id: AgentId | typeof ANY_AGENT }
-  | { kind: 'person'; person: Person };
+  | { kind: 'person'; person: Person }
+  | { kind: 'emoji'; match: EmojiMatch };
 
 // Same opening rule as the server's tokenizer, anchored at the caret.
 const QUERY = /(^|[^\w@.+-])@([a-z0-9._%+-]*(?:@[a-z0-9.-]*)?)$/i;
@@ -61,6 +63,23 @@ export const personHandle = (p: Person): string => {
   return isAgentId(h) || h === ANY_AGENT ? p.email.toLowerCase() : h;
 };
 
+/** Replaces the token at `start`, through the caret and the rest of the word
+ *  the caret sits inside, with `inserted`; the caret goes after it. */
+export function replaceToken(
+  text: string,
+  start: number,
+  caret: number,
+  inserted: string,
+  wordChar: RegExp,
+): { text: string; caret: number } {
+  let end = caret;
+  while (end < text.length && wordChar.test(text[end]!)) end++;
+  return {
+    text: text.slice(0, start) + inserted + text.slice(end),
+    caret: start + inserted.length,
+  };
+}
+
 /** Replaces the `@query` at `start` (and the rest of a handle the caret sits
  *  inside) with `@handle `, and says where the caret goes. */
 export function insertMention(
@@ -69,13 +88,11 @@ export function insertMention(
   caret: number,
   handle: string,
 ): { text: string; caret: number } {
-  let end = caret;
-  while (end < text.length && HANDLE_CHAR.test(text[end]!)) end++;
-  const after = text.slice(end);
-  const inserted = `@${handle}${after.startsWith(' ') ? '' : ' '}`;
+  const r = replaceToken(text, start, caret, `@${handle}`, HANDLE_CHAR);
+  const spaced = r.text[r.caret] === ' ';
   return {
-    text: text.slice(0, start) + inserted + after,
-    caret: start + inserted.length + (after.startsWith(' ') ? 1 : 0),
+    text: spaced ? r.text : `${r.text.slice(0, r.caret)} ${r.text.slice(r.caret)}`,
+    caret: r.caret + 1,
   };
 }
 

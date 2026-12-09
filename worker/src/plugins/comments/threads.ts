@@ -7,10 +7,26 @@ export type Filter = 'unread' | Status;
 export type Scope = 'page' | 'site';
 export const FILTERS: readonly Filter[] = ['unread', 'open', 'resolved', 'deleted'];
 
+/** The quick row: one click reacts with these. Any other single emoji works too. */
 export const REACTIONS = ['👍', '❤️', '😂', '🎉', '👀', '✅', '❓', '🔥'] as const;
-export type Emoji = (typeof REACTIONS)[number];
-export const parseEmoji = (raw: unknown): Emoji | null =>
-  (REACTIONS as readonly unknown[]).includes(raw) ? (raw as Emoji) : null;
+/** One emoji, as `parseEmoji` returns it. */
+export type Emoji = string;
+// Browsers without the regex v flag get a looser single-emoji check.
+const ONE_EMOJI: RegExp = (() => {
+  try {
+    return new RegExp('^\\p{RGI_Emoji}$', 'v');
+  } catch {
+    return /^(?:\p{Regional_Indicator}{2}|[#*0-9]\u{FE0F}?\u{20E3}|\p{Extended_Pictographic}\u{FE0F}?\p{Emoji_Modifier}?(?:\u{200D}\p{Extended_Pictographic}\u{FE0F}?\p{Emoji_Modifier}?)*)$/u;
+  }
+})();
+/** One emoji and nothing else, or null. A text-style one (❤) comes back in its
+ *  emoji style (❤️), so both count as the same reaction. */
+export const parseEmoji = (raw: unknown): Emoji | null => {
+  if (typeof raw !== 'string' || !raw || raw.length > 32) return null;
+  if (ONE_EMOJI.test(raw)) return raw;
+  const styled = raw + '\u{FE0F}';
+  return ONE_EMOJI.test(styled) ? styled : null;
+};
 
 export interface Person {
   name: string;

@@ -71,7 +71,8 @@ function agentArg(raw: string | undefined, name = 'as'): AgentId | null {
 function reactionArg(raw: string | undefined): Emoji | null {
   if (!raw) return null;
   const emoji = parseEmoji(raw);
-  if (!emoji) throw new Error(`unknown reaction: ${raw} (${REACTIONS.join(' ')})`);
+  if (!emoji)
+    throw new Error(`a reaction is one emoji, such as ${REACTIONS.join(' ')} — got: ${raw}`);
   return emoji;
 }
 
@@ -596,7 +597,7 @@ export const comments: Plugin = {
         ...ANCHOR_ARGS.map((name) => ({ name })),
         {
           name: 'reaction',
-          help: `an emoji left on the page instead of text: ${REACTIONS.join(' ')}`,
+          help: `one emoji left on the page instead of text, such as ${REACTIONS.join(' ')}`,
         },
         {
           name: 'route',
@@ -608,7 +609,11 @@ export const comments: Plugin = {
     },
     react: {
       summary: 'react to a comment or reply with an emoji (delete the reaction to remove it)',
-      args: [siteArg, idArg, { name: 'emoji', required: true, help: REACTIONS.join(' ') }],
+      args: [
+        siteArg,
+        idArg,
+        { name: 'emoji', required: true, help: `any one emoji, such as ${REACTIONS.join(' ')}` },
+      ],
       render: 'json',
       handler: react,
     },

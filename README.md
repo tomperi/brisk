@@ -439,7 +439,7 @@ brisk plugin comments list   my-site        # open feedback, as a table
 brisk plugin comments export my-site        # markdown an agent can act on: quote, before/after, selector
 brisk plugin comments reply  my-site <id> "fixed — sentence-cased the heading"
 brisk plugin comments resolve my-site <id>
-brisk plugin comments react   my-site <id> ✅   # 👍 ❤️ 😂 🎉 👀 ✅ ❓ 🔥
+brisk plugin comments react   my-site <id> ✅   # any one emoji
 brisk plugin comments mentions              # comments on any site that @mention you
 brisk plugin comments listen  my-site codex 25  # an agent loop: threads waiting for @codex (or @agent)
 brisk plugin comments reply   my-site <id> "done" codex  # answer as that agent
@@ -456,8 +456,10 @@ session takes it first. The widget shows which agents are listening. A session
 stops after 30 idle minutes, or when its owner stops it.
 
 Select text on a page and a small bar offers **Comment** or **React**: a
-reaction drops one of eight emoji on those words at once, and every comment and
-reply takes the same emoji as chips you click to add or remove yours. Pins
+reaction drops an emoji on those words at once (eight one click away, any other
+from the **+** grid), and every comment and reply takes emoji as chips you
+click to add or remove yours. In a comment, type `:` and a name or a keyword
+(`:tada`, `:ship`) to pick an emoji, or use the smile button. Pins
 count once per site, so no two share a number. The comments panel lists this page's threads (or every page of the site), the
 ones you haven't read first: open one to read and answer its replies, resolve,
 reopen or delete it, or mark it unread to come back to it. A new reply from

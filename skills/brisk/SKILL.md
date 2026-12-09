@@ -212,7 +212,7 @@ brisk plugin comments export my-site          # open feedback as markdown — re
 brisk plugin comments list   my-site          # the same, as a table
 brisk plugin comments reply  my-site <id> "fixed — sentence-cased the heading"
 brisk plugin comments resolve my-site <id>
-brisk plugin comments react   my-site <id> ✅   # 👍 ❤️ 😂 🎉 👀 ✅ ❓ 🔥
+brisk plugin comments react   my-site <id> ✅   # any one emoji
 ```
 
 A comment that quotes text exports `quote:`, `before:` and `after:` lines
@@ -225,8 +225,8 @@ file.
 
 Teammates also react with emoji. `export` prints them as `- reactions: ❓ ×2
 (Ana, Dev)` under the comment or reply they answer; a `(open) 👀 reaction`
-entry is an emoji left on the quoted words themselves, with no text. Treat a
-❓ or 👀 as a question to look at, and a ✅ or 👍 as agreement.
+entry is an emoji left on the quoted words themselves, with no text. Any emoji
+can appear. Treat a ❓ or 👀 as a question to look at, and a ✅ or 👍 as agreement.
 
 ### Tags: @teammate and @agents
 

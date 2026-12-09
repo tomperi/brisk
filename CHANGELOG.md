@@ -8,6 +8,19 @@ releases are published to
 
 ## [Unreleased]
 
+### Added
+
+- **Comments** — emoji in comments. Type `:` and two letters in any comment
+  field for a picker that matches names and keywords, Slack-style (`:ny` finds
+  🗽, `:ship` 🚀, `:yes` ✅ and 👍); a typed `:name:` turns into its emoji. A
+  smile button by the field opens a searchable emoji grid.
+
+### Changed
+
+- **Comments** — reactions take any single emoji, not only the eight of the
+  quick row; its new **+** opens the emoji grid. `brisk plugin comments react`
+  accepts any one emoji too, and still refuses text and several emoji.
+
 ## [0.4.7] - 2026-12-08
 
 ### Added
