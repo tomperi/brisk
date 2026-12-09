@@ -446,8 +446,9 @@ brisk plugin comments reply   my-site <id> "done" codex  # answer as that agent
 ```
 
 **Tags.** Type `@` in a comment to tag a teammate — the picker lists everyone
-who has signed in. Tagged people see it in a Mentions list on the dashboard and
-in the widget. Tag a coding agent — `@claude`, `@codex`, `@opencode`,
+who has signed in. Tagged people see it in a Mentions list on the dashboard,
+which covers every site, and in the widget's Mentions tab, which shows that
+site's mentions and links to the dashboard for the rest. Tag a coding agent — `@claude`, `@codex`, `@opencode`,
 `@gemini`, `@cursor` or `@copilot` — and a teammate's session of it (the
 Brisk skill, told to listen on the site) follows that thread: it answers every
 new message there, edits and redeploys the site when asked, and posts as that

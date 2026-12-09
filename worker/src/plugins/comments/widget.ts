@@ -19,12 +19,12 @@ import {
   listeningAgents,
   mentionHref,
   mentionQuery,
+  mentionsOn,
   parseMentionItems,
   personHandle,
   pickOptions,
   staleIn,
   takeDeepLink,
-  unreadMentionCount,
   type MentionItem,
   type PickOption,
 } from './mention-ui';
@@ -39,11 +39,13 @@ import {
   quoteHtml,
   spotName,
   threadHtml,
+  type MentionsTab,
   type MenuItem,
 } from './panel';
 import { siteComments, storageKey, type Me, type SiteComments } from './site-comments';
 import { DOCK_MIN, HIGHLIGHT_CSS, PANEL_W, WIDGET_CSS } from './styles';
 import {
+  apexHref,
   canonicalPath,
   matches,
   onPage,
@@ -1561,6 +1563,11 @@ import {
     });
   };
 
+  function mentionsTab(items: readonly MentionItem[]): MentionsTab {
+    const { here, unread, elsewhere } = mentionsOn(items, SITE);
+    const dashboard = apexHref(topWhere(), location.origin);
+    return { on: mentionsView, unread, items: here, elsewhere: { ...elsewhere, dashboard } };
+  }
   function renderPanel() {
     const view = panelView(threads, panel, rankOf);
     redraw(
@@ -1569,11 +1576,7 @@ import {
         site: SITE,
         picking,
         thread: (t) => threadOpts(t, 'panel'),
-        mentions: mentionItems && {
-          on: mentionsView,
-          unread: unreadMentionCount(mentionItems),
-          items: mentionItems,
-        },
+        mentions: mentionItems && mentionsTab(mentionItems),
       }),
     );
   }
@@ -1720,7 +1723,7 @@ import {
   function updateBadges() {
     const unread = threads.filter((t) => t.unread && rankOf(t) >= 0).length;
     const n = unread;
-    const tagged = mentionItems ? unreadMentionCount(mentionItems) : 0;
+    const tagged = mentionItems ? mentionsOn(mentionItems, SITE).unread : 0;
     badge.hidden = n === 0;
     badge.textContent = String(n);
     mbtn.hidden = !mentionItems;

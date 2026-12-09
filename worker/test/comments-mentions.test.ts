@@ -6,6 +6,7 @@ import {
   listeningAgents,
   mentionHref,
   mentionQuery,
+  mentionsOn,
   parseMentionItems,
   personHandle,
   pickOptions,
@@ -33,7 +34,7 @@ import {
   threadHtml,
   type ThreadOpts,
 } from '../src/plugins/comments/panel';
-import { buildThreads, panelView, type StoredDoc } from '../src/plugins/comments/threads';
+import { apexHref, buildThreads, panelView, type StoredDoc } from '../src/plugins/comments/threads';
 
 const ME = 'tom@example.com';
 const PEOPLE = [
@@ -342,17 +343,70 @@ describe('mention inbox', () => {
     expect(takeDeepLink('?brisk-comment=%E0')).toEqual({ id: null, search: '' });
   });
 
-  it('renders rows with the site only when it is another one, escaped', () => {
-    const html = mentionsHtml(
-      [item({ text: '<b>hi</b>' }), item({ site: 'docs', id: 'c3', unread: false })],
-      'guestbook',
-    );
+  it('renders rows escaped, with no site tag and a dot only when unread', () => {
+    const html = mentionsHtml([item({ text: '<b>hi</b>' }), item({ id: 'c3', unread: false })]);
     expect(html).toContain('&lt;b&gt;hi&lt;/b&gt;');
     expect(html).not.toContain('<b>hi');
-    expect(html.match(/class="site"/g)).toHaveLength(1);
+    expect(html).not.toContain('class="site"');
     expect(html.match(/class="dot/g)).toHaveLength(1);
-    expect(text(mentionsHtml([], 'x'))).toContain('No mentions yet');
-    expect(text(mentionsHtml(null, 'x'))).toContain('Loading');
+    expect(text(mentionsHtml([]))).toContain('No mentions on this site');
+    expect(text(mentionsHtml(null))).toContain('Loading');
+  });
+
+  it('keeps this site in the tab and counts the other sites apart', () => {
+    const split = mentionsOn(
+      [
+        item(),
+        item({ id: 'c2', unread: false }),
+        item({ site: 'docs', id: 'c3' }),
+        item({ site: 'docs', id: 'c4', unread: false }),
+        item({ site: 'blog', id: 'c3' }),
+      ],
+      'guestbook',
+    );
+    expect(split.here.map((m) => m.id)).toEqual(['c1', 'c2']);
+    expect(split.unread).toBe(1);
+    expect(split.elsewhere).toEqual({ total: 3, unread: 2 });
+    expect(mentionsOn([item()], 'docs')).toMatchObject({
+      here: [],
+      unread: 0,
+      elsewhere: { total: 1, unread: 1 },
+    });
+  });
+
+  it('ends the tab with a dashboard link for mentions on other sites', () => {
+    const dashboard = 'https://brisk.dev/';
+    const unread = mentionsHtml([item()], { total: 3, unread: 2, dashboard });
+    expect(unread).toMatch(
+      /<a class="hidden-unread" href="https:\/\/brisk.dev\/" target="_blank" rel="noopener"[^>]*><span class="dot"/,
+    );
+    expect(text(unread)).toMatch(/2 unread mentions on other sites$/);
+    expect(text(mentionsHtml([item()], { total: 1, unread: 1, dashboard }))).toMatch(
+      /1 unread mention on other sites$/,
+    );
+    const read = mentionsHtml([item()], { total: 2, unread: 0, dashboard });
+    expect(text(read)).toMatch(/Mentions on other sites$/);
+    expect(read.match(/class="dot/g)).toHaveLength(1);
+    expect(mentionsHtml([item()], { total: 0, unread: 0, dashboard })).not.toContain('<a ');
+    const none = mentionsHtml([], { total: 1, unread: 1, dashboard });
+    expect(text(none)).toContain('No mentions on this site');
+    expect(text(none)).toMatch(/1 unread mention on other sites$/);
+  });
+
+  it('finds the dashboard at the apex from a subdomain or a path-form site', () => {
+    const top = (site: string, hostname: string, pathname = '/') => ({ site, hostname, pathname });
+    expect(apexHref(top('docs', 'docs.brisk.dev'), 'https://docs.brisk.dev')).toBe(
+      'https://brisk.dev/',
+    );
+    expect(apexHref(top('docs', 'docs.localhost'), 'http://docs.localhost:8787')).toBe(
+      'http://localhost:8787/',
+    );
+    expect(apexHref(top('docs', 'localhost', '/s/docs/a'), 'http://localhost:8787')).toBe(
+      'http://localhost:8787/',
+    );
+    expect(apexHref(top('brisk', 'brisk.ts.net', '/s/brisk/'), 'https://brisk.ts.net')).toBe(
+      'https://brisk.ts.net/',
+    );
   });
 });
 
@@ -440,6 +494,6 @@ describe('panel Mentions tab', () => {
     expect(on).not.toContain('data-act="filter"');
     expect(on).toMatch(/class="tab on"[^>]*data-act="mentions-tab"/);
     expect(on).toMatch(/class="tab"[^>]*data-v="page"/);
-    expect(text(on)).toContain('No mentions yet');
+    expect(text(on)).toContain('No mentions on this site');
   });
 });

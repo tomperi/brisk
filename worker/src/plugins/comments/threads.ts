@@ -119,6 +119,12 @@ export const onPage = (
 /** Where to navigate, from `top`, to a page of `site`: the inverse of canonicalPath. */
 export const pageHref = (page: string, site: string, top: Where): string =>
   onSubdomain(top) && site !== top.site ? `/s/${site}${page}` : page;
+/** The instance's apex, where the dashboard is: the top page's origin without its site's subdomain. */
+export function apexHref(top: Where, origin: string): string {
+  const url = new URL(origin);
+  if (onSubdomain(top)) url.hostname = url.hostname.slice(top.site.length + 1);
+  return `${url.origin}/`;
+}
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 const claimOf = (v: unknown): Claim | null => {

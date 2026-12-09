@@ -232,7 +232,8 @@ entry is an emoji left on the quoted words themselves, with no text. Treat a
 
 `@handle` in a comment or reply tags a teammate: the short email name when it
 is unique (`@ana`), else the full email (`@ana@other.co`). Tagged people see it
-in their Mentions list on the dashboard and in the widget. Tag people in your
+in their Mentions list on the dashboard (every site) and in the widget's
+Mentions tab on that site. Tag people in your
 own replies the same way. `brisk plugin comments mentions` lists the comments
 that tag _you_, across all sites.
 

@@ -8,6 +8,13 @@ releases are published to
 
 ## [Unreleased]
 
+### Changed
+
+- **Comments** — the widget's Mentions tab, its count, the toolbar @ button and
+  the bubble's `@n` badge now cover only the site you are on. Mentions on
+  other sites get one line at the end of the tab ("3 unread mentions on other
+  sites") that opens the dashboard, which still lists every site.
+
 ## [0.4.7] - 2026-12-08
 
 ### Added

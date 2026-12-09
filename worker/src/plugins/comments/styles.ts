@@ -301,6 +301,7 @@ textarea::placeholder { color: var(--fg-muted); }
 }
 .hidden-unread:hover { background: var(--bg-subtle); color: var(--fg); }
 .hidden-unread .i { margin-left: auto; }
+a.hidden-unread { text-decoration: none; }
 .ft {
   display: flex; align-items: center; gap: 6px; padding: 10px 20px 10px 10px; flex: none;
   border-top: 1px solid var(--line); background: var(--bg);

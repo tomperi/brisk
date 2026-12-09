@@ -190,6 +190,27 @@ export function parseMentionItems(raw: unknown): MentionItem[] {
 export const unreadMentionCount = (items: readonly MentionItem[]): number =>
   new Set(items.filter((m) => m.unread).map((m) => `${m.site}\n${m.id}`)).size;
 
+export interface SiteMentions {
+  here: MentionItem[];
+  unread: number;
+  /** Mentions on every other site, which the dashboard lists. */
+  elsewhere: { total: number; unread: number };
+}
+
+/** The viewer's mentions on `site`, and how many sit on other sites. */
+export function mentionsOn(items: readonly MentionItem[], site: string): SiteMentions {
+  const here = items.filter((m) => m.site === site);
+  const others = items.filter((m) => m.site !== site);
+  return {
+    here,
+    unread: unreadMentionCount(here),
+    elsewhere: {
+      total: new Set(others.map((m) => `${m.site}\n${m.id}`)).size,
+      unread: unreadMentionCount(others),
+    },
+  };
+}
+
 const DEEP_LINK = 'brisk-comment';
 
 /** A link to the thread's page on its site that opens the thread: a
