@@ -148,6 +148,20 @@ describe('reactions', () => {
     expect(html).toMatch(/data-act="emoji-insert"[^>]*aria-label="Add emoji"[^]*class="send"/);
   });
 
+  it('keeps any stored reaction on read and escapes it wherever it prints', () => {
+    const html = threadHtml(threadOf([...docs, rx('x5', 'bo@example.com', '<i>x</i>', 't')]), opts);
+    expect(html).toContain('<span class="e">&lt;i&gt;x&lt;/i&gt;</span>1');
+    expect(html).not.toContain('<i>x</i>');
+    const page = threadHtml(
+      threadOf([doc('p', 0, { reaction: '<b>hi</b>', text: '', selector: 'p', quote: 'q' })]),
+      opts,
+    );
+    expect(page).toContain(
+      'aria-label="Reacted &lt;b&gt;hi&lt;/b&gt;">&lt;b&gt;hi&lt;/b&gt;</span>',
+    );
+    expect(page).not.toContain('<b>hi</b>');
+  });
+
   it('freezes the chips on a deleted thread', () => {
     const html = threadHtml(threadOf([{ ...docs[0]!, deleted: true }, ...docs.slice(1)]), {
       ...opts,

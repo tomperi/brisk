@@ -250,7 +250,7 @@ function reactionsHtml(rs: readonly Reaction[], to: string, o: ThreadOpts, live:
     const act = live
       ? ` data-act="react" data-v="${escapeHtml(r.emoji)}" data-to="${escapeHtml(to)}" aria-pressed="${!!r.mine}"`
       : ' disabled';
-    return `<button class="rc${r.mine ? ' on' : ''}"${act} data-tip="${escapeHtml(names)}" aria-label="${escapeHtml(`${r.emoji} ${r.by.length}: ${names}`)}"><span class="e">${r.emoji}</span>${r.by.length}</button>`;
+    return `<button class="rc${r.mine ? ' on' : ''}"${act} data-tip="${escapeHtml(names)}" aria-label="${escapeHtml(`${r.emoji} ${r.by.length}: ${names}`)}"><span class="e">${escapeHtml(r.emoji)}</span>${r.by.length}</button>`;
   });
   const add =
     live && o.open
@@ -342,7 +342,7 @@ export function threadHtml(t: Thread, o: ThreadOpts): string {
       : '';
   const head = `<div class="row"${toggle}>${authorAvatar(t)}${authorName(t)}${statusTag(t)}${timeHtml(t.createdAt)}<span class="num">${o.site ? `${escapeHtml(o.site)} ` : ''}#${t.num}</span>${t.unread ? '<span class="dot" role="img" aria-label="Unread"></span>' : ''}</div>`;
   const said = t.reaction
-    ? `<div class="rxq"><span class="rxe" role="img" aria-label="Reacted ${t.reaction}">${t.reaction}</span>${anchorHtml(t, o.lost, o.open)}</div>`
+    ? `<div class="rxq"><span class="rxe" role="img" aria-label="Reacted ${escapeHtml(t.reaction)}">${escapeHtml(t.reaction)}</span>${anchorHtml(t, o.lost, o.open)}</div>`
     : `${anchorHtml(t, o.lost, o.open)}<p class="tx">${bodyText(t, o)}</p>`;
   const body = `<div class="bd">${said}${reactionsHtml(t.reactions, t.id, o, reactable(t))}${o.open ? '' : collapsedMeta(t, o)}</div>`;
   const tools = o.surface === 'panel' && !o.open ? quickTools(t) : '';

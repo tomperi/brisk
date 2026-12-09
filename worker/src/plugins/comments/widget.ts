@@ -2086,7 +2086,8 @@ import {
       if (emoji) pickGrid(emoji);
     },
     react: (el) => {
-      const emoji = parseEmoji(el.dataset.v);
+      // A chip toggles what is stored, even an emoji this browser cannot check.
+      const emoji = el.dataset.v;
       if (emoji) void setReaction(idOf(el), el.dataset.to ?? '', emoji, 'toggle');
     },
     'react-menu': (el) => {

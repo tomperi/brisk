@@ -150,10 +150,15 @@ const statusOf = (d: StoredDoc): Status =>
   d.deleted ? 'deleted' : d.resolved ? 'resolved' : 'open';
 const lower = (s: string) => s.trim().toLowerCase();
 
+/** A reaction as stored. Writes check it is one emoji; reads keep it, since an
+ *  older browser's check can refuse a newer emoji. */
+const storedEmoji = (v: unknown): Emoji | null =>
+  typeof v === 'string' && v && v.length <= 32 ? v : null;
+
 function groupReactions(docs: readonly StoredDoc[], me: string): Reaction[] {
   const out: Reaction[] = [];
   for (const d of docs) {
-    const emoji = parseEmoji(d.reaction);
+    const emoji = storedEmoji(d.reaction);
     if (!emoji) continue;
     const person = { name: str(d.createdBy), email: str(d.createdByEmail) };
     const who = lower(person.email || person.name);
@@ -208,7 +213,7 @@ export function buildThreads(input: {
         onBehalfOfName: str(d.onBehalfOfName),
         picture: str(d.createdByPicture),
         claim: claimOf(d.claim),
-        reaction: parseEmoji(d.reaction),
+        reaction: storedEmoji(d.reaction),
         createdAt: d.createdAt,
         activityAt: own
           .filter((r) => !r.deleted)
