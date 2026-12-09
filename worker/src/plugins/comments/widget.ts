@@ -19,13 +19,16 @@ import {
   listeningAgents,
   mentionHref,
   mentionQuery,
+  mentionsMissing,
+  mentionsOn,
+  mentionsRefresher,
   parseMentionItems,
   personHandle,
   pickOptions,
   staleIn,
   takeDeepLink,
-  unreadMentionCount,
   type MentionItem,
+  type MentionsLoader,
   type PickOption,
 } from './mention-ui';
 import { followedByAgent, type Person } from './mentions';
@@ -39,11 +42,13 @@ import {
   quoteHtml,
   spotName,
   threadHtml,
+  type MentionsTab,
   type MenuItem,
 } from './panel';
 import { siteComments, storageKey, type Me, type SiteComments } from './site-comments';
 import { DOCK_MIN, HIGHLIGHT_CSS, PANEL_W, WIDGET_CSS } from './styles';
 import {
+  apexHref,
   canonicalPath,
   matches,
   onPage,
@@ -162,32 +167,44 @@ import {
     if (lefts.length) staleTimer = setTimeout(render, Math.min(...lefts) + 50);
   }
 
-  /** null until the first `mentions` fetch lands; the Mentions UI stays hidden till then. */
+  /** This site's mentions plus the other sites' rows; null until the first refresh
+   *  lands, and the Mentions UI stays hidden till then. */
   let mentionItems: MentionItem[] | null = null;
   let mentionsGone = false;
   let mentionsView = recall('view') === 'mentions';
   let mentionsAt = 0;
   /** Bumped when this page marks a mention read, so an older read cannot undo it. */
   let mentionsEpoch = 0;
-  async function refreshMentions() {
-    if (!me.email || mentionsGone) return;
-    mentionsAt = Date.now();
-    const epoch = mentionsEpoch;
+  const loadMentions: MentionsLoader = async (args) => {
     try {
       const res = await fetch('/api/plugins/comments/actions/mentions', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ args: {} }),
+        body: JSON.stringify({ args }),
       });
-      if (res.status === 404) mentionsGone = true;
-      if (!res.ok) throw new Error(`mentions: ${res.status}`);
-      const items = parseMentionItems(((await res.json()) as { result: unknown }).result);
-      if (epoch !== mentionsEpoch) return void refreshMentions();
-      mentionItems = items;
-      render();
+      const body = (await res.json().catch(() => null)) as { result?: unknown; error?: unknown };
+      if (res.status === 404 && mentionsMissing(body?.error)) mentionsGone = true;
+      if (!res.ok) throw new Error(`mentions ${JSON.stringify(args)}: ${res.status}`);
+      return parseMentionItems(body?.result);
     } catch (err) {
       console.warn('[comments] mentions unavailable:', err);
+      throw err;
     }
+  };
+  const runMentions = mentionsRefresher({
+    site: SITE,
+    load: loadMentions,
+    current: () => mentionItems,
+    epoch: () => mentionsEpoch,
+    apply: (items) => {
+      mentionItems = items;
+      render();
+    },
+  });
+  async function refreshMentions() {
+    if (!me.email || mentionsGone) return;
+    mentionsAt = Date.now();
+    await runMentions();
   }
   const mentionsMe = (d: StoredDoc) =>
     Array.isArray(d.mentions) &&
@@ -1561,6 +1578,21 @@ import {
     });
   };
 
+  /** null until the site list says; a deployed `home` site takes the apex from the dashboard. */
+  let homeDeployed: boolean | null = null;
+  let homeAsked = false;
+  function mentionsTab(items: readonly MentionItem[]): MentionsTab {
+    const { here, unread, elsewhere } = mentionsOn(items, SITE);
+    if (elsewhere.total && !homeAsked) {
+      homeAsked = true;
+      void siteUrl('home').then((url) => {
+        homeDeployed = url !== undefined;
+        render();
+      });
+    }
+    const dashboard = homeDeployed === false ? apexHref(topWhere(), location.origin) : '';
+    return { on: mentionsView, unread, items: here, elsewhere: { ...elsewhere, dashboard } };
+  }
   function renderPanel() {
     const view = panelView(threads, panel, rankOf);
     redraw(
@@ -1569,11 +1601,7 @@ import {
         site: SITE,
         picking,
         thread: (t) => threadOpts(t, 'panel'),
-        mentions: mentionItems && {
-          on: mentionsView,
-          unread: unreadMentionCount(mentionItems),
-          items: mentionItems,
-        },
+        mentions: mentionItems && mentionsTab(mentionItems),
       }),
     );
   }
@@ -1720,7 +1748,7 @@ import {
   function updateBadges() {
     const unread = threads.filter((t) => t.unread && rankOf(t) >= 0).length;
     const n = unread;
-    const tagged = mentionItems ? unreadMentionCount(mentionItems) : 0;
+    const tagged = mentionItems ? mentionsOn(mentionItems, SITE).unread : 0;
     badge.hidden = n === 0;
     badge.textContent = String(n);
     mbtn.hidden = !mentionItems;

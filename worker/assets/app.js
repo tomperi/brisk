@@ -460,28 +460,36 @@ async function loadMentions() {
     : unread
       ? `${unread} unread ${unread === 1 ? 'mention' : 'mentions'} of you`
       : 'mentions of you, all read';
-  $('mention-list').replaceChildren(
-    ...mentions.slice(0, MENTIONS_SHOWN).map((m) => {
-      const li = document.createElement('li');
-      li.className = `mention-row${m.unread ? ' unread' : ''}`;
+  // Every unread mention shows, so each one a site's widget counts is here.
+  const first = mentions.filter((m, i) => m.unread || i < MENTIONS_SHOWN);
+  const rest = mentions.length - first.length;
+  const row = (m) => {
+    const li = document.createElement('li');
+    li.className = `mention-row${m.unread ? ' unread' : ''}`;
 
-      const dot = cell('dot', '');
-      dot.setAttribute('aria-label', m.unread ? 'unread' : 'read');
-      const url = urls.get(m.site);
-      const where = document.createElement(url ? 'a' : 'span');
-      where.className = 'name';
-      if (url) where.href = mentionHref(m, url);
-      where.textContent = `${m.site}${sitePath(m.page, url)}`;
-      const who = cell('meta by', m.author || m.email);
-      const text = cell('snippet', m.text);
-      text.title = m.text;
-      const when = cell('meta', timeAgo(m.createdAt));
+    const dot = cell('dot', '');
+    dot.setAttribute('aria-label', m.unread ? 'unread' : 'read');
+    const url = urls.get(m.site);
+    const where = document.createElement(url ? 'a' : 'span');
+    where.className = 'name';
+    if (url) where.href = mentionHref(m, url);
+    where.textContent = `${m.site}${sitePath(m.page, url)}`;
+    const who = cell('meta by', m.author || m.email);
+    const text = cell('snippet', m.text);
+    text.title = m.text;
+    const when = cell('meta', timeAgo(m.createdAt));
 
-      li.append(dot, where, who, text, when);
-      return li;
-    }),
-  );
+    li.append(dot, where, who, text, when);
+    return li;
+  };
+  $('mention-list').replaceChildren(...first.map(row));
   $('mention-list').hidden = !mentions.length;
+  $('mentions-more').textContent = `show ${rest} more`;
+  $('mentions-more').hidden = !rest;
+  $('mentions-more').onclick = () => {
+    $('mention-list').replaceChildren(...mentions.map(row));
+    $('mentions-more').hidden = true;
+  };
   $('mentions-section').hidden = false;
 }
 

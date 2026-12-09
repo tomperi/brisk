@@ -190,6 +190,79 @@ export function parseMentionItems(raw: unknown): MentionItem[] {
 export const unreadMentionCount = (items: readonly MentionItem[]): number =>
   new Set(items.filter((m) => m.unread).map((m) => `${m.site}\n${m.id}`)).size;
 
+export interface SiteMentions {
+  here: MentionItem[];
+  unread: number;
+  /** Mentions on every other site, which the dashboard lists. */
+  elsewhere: { total: number; unread: number };
+}
+
+/** `site`'s own mentions, then the rows of every other site from the second list. */
+export const withOtherSites = (
+  here: readonly MentionItem[],
+  all: readonly MentionItem[],
+  site: string,
+): MentionItem[] => [...here, ...all.filter((m) => m.site !== site)];
+
+/** Whether a 404 from the actions route means the mentions action does not exist,
+ *  as opposed to a site that does not. */
+export const mentionsMissing = (error: unknown): boolean =>
+  error === 'no such plugin' || error === 'no such action';
+
+export type MentionsLoader = (args: Record<string, string>) => Promise<MentionItem[]>;
+
+/** One refresh: this site's list and every other site's, loaded together, each
+ *  under its own cap. A half that fails keeps its rows from `prev`; with no
+ *  list for this site yet, the result is null. */
+export async function loadSiteMentions(
+  load: MentionsLoader,
+  site: string,
+  prev: readonly MentionItem[] | null,
+): Promise<MentionItem[] | null> {
+  const [here, others] = await Promise.allSettled([load({ site }), load({ notSite: site })]);
+  if (here.status === 'rejected' && !prev) return null;
+  return withOtherSites(
+    here.status === 'fulfilled' ? here.value : prev!.filter((m) => m.site === site),
+    others.status === 'fulfilled' ? others.value : (prev ?? []),
+    site,
+  );
+}
+
+/** A refresh that applies only the newest call's result. A mention marked read
+ *  while it loads (`epoch` moved) loads again, so the stale unread never lands. */
+export function mentionsRefresher(o: {
+  site: string;
+  load: MentionsLoader;
+  current: () => MentionItem[] | null;
+  epoch: () => number;
+  apply: (items: MentionItem[]) => void;
+}): () => Promise<void> {
+  let seq = 0;
+  const refresh = async (): Promise<void> => {
+    const mine = ++seq;
+    const epoch = o.epoch();
+    const items = await loadSiteMentions(o.load, o.site, o.current());
+    if (mine !== seq) return;
+    if (epoch !== o.epoch()) return refresh();
+    if (items) o.apply(items);
+  };
+  return refresh;
+}
+
+/** The viewer's mentions on `site`, and how many sit on other sites. */
+export function mentionsOn(items: readonly MentionItem[], site: string): SiteMentions {
+  const here = items.filter((m) => m.site === site);
+  const others = items.filter((m) => m.site !== site);
+  return {
+    here,
+    unread: unreadMentionCount(here),
+    elsewhere: {
+      total: new Set(others.map((m) => `${m.site}\n${m.id}`)).size,
+      unread: unreadMentionCount(others),
+    },
+  };
+}
+
 const DEEP_LINK = 'brisk-comment';
 
 /** A link to the thread's page on its site that opens the thread: a

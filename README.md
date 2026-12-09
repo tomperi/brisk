@@ -440,14 +440,15 @@ brisk plugin comments export my-site        # markdown an agent can act on: quot
 brisk plugin comments reply  my-site <id> "fixed — sentence-cased the heading"
 brisk plugin comments resolve my-site <id>
 brisk plugin comments react   my-site <id> ✅   # 👍 ❤️ 😂 🎉 👀 ✅ ❓ 🔥
-brisk plugin comments mentions              # comments on any site that @mention you
+brisk plugin comments mentions [my-site]    # comments that @mention you, on every site or on one
 brisk plugin comments listen  my-site codex 25  # an agent loop: threads waiting for @codex (or @agent)
 brisk plugin comments reply   my-site <id> "done" codex  # answer as that agent
 ```
 
 **Tags.** Type `@` in a comment to tag a teammate — the picker lists everyone
-who has signed in. Tagged people see it in a Mentions list on the dashboard and
-in the widget. Tag a coding agent — `@claude`, `@codex`, `@opencode`,
+who has signed in. Tagged people see it in a Mentions list on the dashboard,
+which covers every site and shows every unread mention, and in the widget's Mentions tab, which shows that
+site's mentions and links to the dashboard for the rest. Tag a coding agent — `@claude`, `@codex`, `@opencode`,
 `@gemini`, `@cursor` or `@copilot` — and a teammate's session of it (the
 Brisk skill, told to listen on the site) follows that thread: it answers every
 new message there, edits and redeploys the site when asked, and posts as that
