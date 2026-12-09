@@ -14,6 +14,8 @@ releases are published to
   the bubble's `@n` badge now cover only the site you are on. Mentions on
   other sites get one line at the end of the tab ("3 unread mentions on other
   sites") that opens the dashboard's mentions list.
+- **Dashboard** — the mentions list shows every unread mention, not only the 8
+  newest, then the newest read ones up to 8; **show N more** lists the rest.
 
 ### Added
 
