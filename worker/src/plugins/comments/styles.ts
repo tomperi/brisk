@@ -389,9 +389,41 @@ a.hidden-unread { text-decoration: none; }
   width: 32px; height: 32px; border-radius: 6px; display: grid; place-items: center; font-size: 18px; line-height: 1;
   pointer-events: auto; transition: background-color 120ms ease, transform 110ms var(--ease);
 }
-.emo:hover { background: var(--bg-muted); }
+.emo:hover, .emo.on { background: var(--bg-muted); }
 .emo:active { transform: scale(0.9); }
-
+.emo.more { color: var(--fg-muted); }
+.emo.more:hover { color: var(--fg); }
+.ib.eb { width: 28px; height: 28px; }
+.bar .eb { margin-right: auto; }
+.bar .eb[data-tip]::after { top: auto; bottom: calc(100% + 6px); left: 0; right: auto; }
+.po.pe { min-height: 32px; gap: 6px; }
+.pe b { font-weight: 500; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ej { width: 24px; flex: none; text-align: center; font-size: 18px; line-height: 24px; }
+.egrid {
+  position: fixed; display: none; z-index: 7; width: 288px; pointer-events: auto;
+  background: var(--bg); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow-pop);
+  opacity: 0; transform: scale(0.97); transform-origin: var(--eo, top left);
+  transition: opacity 120ms ease-out, transform 140ms var(--ease);
+}
+.egrid.show { display: block; }
+.egrid.in { opacity: 1; transform: none; }
+.es {
+  display: flex; align-items: center; gap: 6px; height: 32px; margin: 8px 8px 4px; padding: 0 10px;
+  border: 1px solid var(--line-strong); border-radius: 6px; color: var(--fg-muted);
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+.es:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-tint); }
+.es input { flex: 1; min-width: 0; border: 0; background: transparent; font: inherit; color: var(--fg); caret-color: var(--accent); outline: none; }
+.es input::placeholder { color: var(--fg-muted); }
+.eg {
+  position: relative; display: grid; grid-template-columns: repeat(8, 32px); justify-content: space-between; gap: 2px 0;
+  max-height: 216px; padding: 4px 8px 8px; overflow-y: auto; overscroll-behavior: contain;
+  scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent;
+}
+.esep { grid-column: 1 / -1; height: 1px; margin: 4px 0; background: var(--line); }
+.enone { grid-column: 1 / -1; padding: 20px 0; text-align: center; font-size: 12px; color: var(--fg-muted); }
+.ef { display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px 0 8px; border-top: 1px solid var(--line); font-size: 12px; min-width: 0; }
+.ef b { font-weight: 500; color: var(--fg-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .menu {
   position: fixed; min-width: 232px; padding: 4px; pointer-events: auto; background: var(--bg);
   border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow-pop); display: none;
@@ -423,7 +455,9 @@ a.hidden-unread { text-decoration: none; }
   .btn, .btn.sm, .chip, .stat, .mi { height: 40px; }
   .chip { border-radius: 20px; }
   .ib, .tools .ib, .send { width: 40px; height: 40px; }
-  .emo { width: 40px; height: 40px; }
+  .emo, .ib.eb { width: 40px; height: 40px; }
+  .egrid { width: 344px; }
+  .eg { grid-template-columns: repeat(8, 40px); max-height: 264px; }
   .po { min-height: 44px; }
   .rc { height: 40px; border-radius: 20px; padding: 0 12px 0 10px; }
   .ib.add-rx { width: 40px; height: 40px; border-radius: 20px; }

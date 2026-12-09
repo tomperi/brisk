@@ -12,9 +12,19 @@ import {
   type Quote,
 } from './anchor';
 import { submitComment, type NewComment } from './compose';
+import {
+  emojiQuery,
+  gridEmoji,
+  insertAtCaret,
+  insertEmoji,
+  searchEmoji,
+  shortcodeOnInput,
+  type EmojiMatch,
+} from './emoji';
 import { icon } from './icons';
 import {
   composeHint,
+  enterPicks,
   insertMention,
   listeningAgents,
   mentionHref,
@@ -33,6 +43,9 @@ import {
 } from './mention-ui';
 import { followedByAgent, type Person } from './mentions';
 import {
+  emojiButtonHtml,
+  emojiFootHtml,
+  emojiGridHtml,
   escapeHtml,
   menuHead,
   menuHtml,
@@ -58,6 +71,7 @@ import {
   parseFilter,
   parseScope,
   pinShown,
+  REACTIONS,
   routeOf,
   threadMarkdown,
   type Emoji,
@@ -473,6 +487,11 @@ import {
       <div class="qbar" id="qbar" role="toolbar" aria-label="Comment or react"></div>
       <div class="menu" id="menu" role="menu"></div>
       <div class="mpick" id="mpick" role="listbox" aria-label="Tag someone"></div>
+      <div class="egrid" id="egrid" role="dialog" aria-label="Emoji">
+        <label class="es">${icon('search')}<input type="text" placeholder="Search emoji" aria-label="Search emoji" aria-controls="eglist" autocomplete="off" spellcheck="false"></label>
+        <div class="eg" id="eglist" role="listbox" aria-label="Emoji"></div>
+        <p class="ef" id="egfoot" aria-hidden="true"></p>
+      </div>
       <div class="toast" id="toast" role="status"></div>
     </div>`;
   const $ = (id: string) => root.getElementById(id)!;
@@ -489,7 +508,11 @@ import {
     nub = $('nub'),
     menu = $('menu'),
     qbar = $('qbar'),
+    egrid = $('egrid'),
+    egList = $('eglist'),
+    egFoot = $('egfoot'),
     toastEl = $('toast');
+  const egInput = egrid.querySelector('input')!;
   const layer = root.querySelector('.layer')!;
 
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
@@ -850,6 +873,11 @@ import {
     }
   }
 
+  function reactWith(from: Exclude<Bar, { kind: 'closed' }>, emoji: Emoji) {
+    if (from.kind === 'selection') void reactOnPage(from.range, emoji);
+    else void setReaction(from.thread, from.to, emoji, 'add');
+  }
+
   const reacting = new Set<string>();
   async function setReaction(threadId: string, to: string, emoji: Emoji, how: 'add' | 'toggle') {
     const t = threadById(threadId);
@@ -895,6 +923,10 @@ import {
     // A composer whose post is in flight stays open until the post settles.
     if (pop.querySelector('[data-cancel]:disabled')) return;
     if (pick && pop.contains(pick.ta)) closePicker();
+    if (grid?.for.kind === 'field') {
+      const field = gridField(grid.for);
+      if (!field || pop.contains(field)) closeGrid();
+    }
     const wasShowing = pop.classList.contains('show');
     pop.classList.remove('in');
     popCloseTimer = setTimeout(() => pop.classList.remove('show'), 160);
@@ -945,7 +977,7 @@ import {
     const opened = showPop(
       `<div class="compose"><p class="ctx">New comment · ${q ? 'on the selected words' : anchor.kind === 'page' ? 'on the whole page' : escapeHtml(nameOf(el))}</p>${q ? quoteHtml(q, false, 200) : ''}
       <div class="field"><textarea placeholder="Add a comment…" aria-label="Comment"></textarea></div>
-      <div class="bar"><button class="btn sm ghost" data-cancel>Cancel</button><button class="btn sm pri" data-post>Comment</button></div></div>`,
+      <div class="bar">${emojiButtonHtml()}<button class="btn sm ghost" data-cancel>Cancel</button><button class="btn sm pri" data-post>Comment</button></div></div>`,
       x,
       y,
     );
@@ -1012,8 +1044,11 @@ import {
   let pick: {
     ta: HTMLTextAreaElement;
     start: number;
+    query: string;
     options: PickOption[];
     index: number;
+    /** The arrows moved the highlight since this query opened. */
+    moved: boolean;
   } | null = null;
 
   function closePicker() {
@@ -1048,23 +1083,42 @@ import {
       picker.scrollTop = bottom - picker.clientHeight;
   }
   function updatePicker(ta: HTMLTextAreaElement) {
-    const q =
-      ta.selectionStart === ta.selectionEnd ? mentionQuery(ta.value, ta.selectionStart) : null;
+    const caret = ta.selectionStart === ta.selectionEnd ? ta.selectionStart : -1;
+    const at = caret < 0 ? null : mentionQuery(ta.value, caret);
+    const colon = at || caret < 0 ? null : emojiQuery(ta.value, caret);
+    const q = at ?? colon;
     if (!q) return closePicker();
-    searchPeople(q.query, ta);
-    const options = pickOptions(q.query, found.get(q.query) ?? [], me.email);
+    if (at) searchPeople(at.query, ta);
+    const options: PickOption[] = at
+      ? pickOptions(at.query, found.get(at.query) ?? [], me.email)
+      : searchEmoji(q.query).map((match) => ({ kind: 'emoji', match }));
     if (!options.length) return closePicker();
-    const kept = pick?.ta === ta && pick.start === q.start ? pick.index : 0;
+    const same = pick?.ta === ta && pick.start === q.start ? pick : null;
     if (pick && pick.ta !== ta) closePicker();
-    pick = { ta, start: q.start, options, index: Math.min(kept, options.length - 1) };
+    pick = {
+      ta,
+      start: q.start,
+      query: q.query,
+      options,
+      index: Math.min(same?.index ?? 0, options.length - 1),
+      moved: same?.moved ?? false,
+    };
+    picker.setAttribute('aria-label', at ? 'Tag someone' : 'Emoji');
     drawPicker();
   }
   function choosePick(i: number) {
     const o = pick?.options[i];
     if (!pick || !o) return;
     const ta = pick.ta;
-    const handle = o.kind === 'agent' ? o.id : personHandle(o.person);
-    const next = insertMention(ta.value, pick.start, ta.selectionStart, handle);
+    const next =
+      o.kind === 'emoji'
+        ? insertEmoji(ta.value, pick.start, ta.selectionStart, o.match.char)
+        : insertMention(
+            ta.value,
+            pick.start,
+            ta.selectionStart,
+            o.kind === 'agent' ? o.id : personHandle(o.person),
+          );
     closePicker();
     ta.value = next.text;
     ta.focus();
@@ -1078,14 +1132,143 @@ import {
     const plain = !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       pick.index = (pick.index + (e.key === 'ArrowDown' ? 1 : -1) + n) % n;
+      pick.moved = true;
       drawPicker();
-    } else if ((e.key === 'Enter' || e.key === 'Tab') && plain) choosePick(pick.index);
-    else if (e.key === 'Escape') closePicker();
+    } else if (e.key === 'Tab' && plain) choosePick(pick.index);
+    else if (e.key === 'Enter' && plain) {
+      if (!enterPicks(pick.options[pick.index], pick.query, pick.moved)) {
+        closePicker();
+        return false;
+      }
+      choosePick(pick.index);
+    } else if (e.key === 'Escape') closePicker();
     else return false;
     e.preventDefault();
     e.stopPropagation();
     return true;
   }
+
+  // ---- emoji grid -----------------------------------------------------------
+  type GridFor =
+    | { kind: 'field'; ta: HTMLTextAreaElement; start: number; end: number }
+    | { kind: 'react'; from: Exclude<Bar, { kind: 'closed' }> };
+  let grid: { for: GridFor; items: EmojiMatch[]; index: number; at: DOMRect } | null = null;
+  const GRID_COLS = 8;
+
+  /** The field the grid writes into, followed to its new node after a redraw (by its key). */
+  function gridField(g: Extract<GridFor, { kind: 'field' }>): HTMLTextAreaElement | null {
+    if (g.ta.isConnected) return g.ta;
+    const keep = g.ta.dataset.keep;
+    const now = keep
+      ? root.querySelector<HTMLTextAreaElement>(`textarea[data-keep="${CSS.escape(keep)}"]`)
+      : null;
+    if (now) g.ta = now;
+    return now;
+  }
+  function openGrid(target: GridFor, at: DOMRect) {
+    closePicker();
+    grid = { for: target, items: [], index: 0, at };
+    egInput.value = '';
+    egrid.classList.add('show');
+    drawGrid();
+    placeGrid();
+    requestAnimationFrame(() => grid && egrid.classList.add('in'));
+    egInput.focus({ preventScroll: true });
+  }
+  function closeGrid(refocus = false) {
+    if (!grid) return;
+    const g = grid.for;
+    grid = null;
+    egrid.classList.remove('in', 'show');
+    if (refocus && g.kind === 'field') gridField(g)?.focus();
+  }
+  function placeGrid() {
+    if (!grid) return;
+    const w = egrid.offsetWidth;
+    const h = egrid.offsetHeight;
+    const box = grid.at;
+    const below = box.bottom + 4 + h <= innerHeight - 8;
+    const left = Math.min(Math.max(8, box.left), innerWidth - w - 8);
+    egrid.style.left = `${left}px`;
+    egrid.style.top = `${below ? box.bottom + 4 : Math.max(8, box.top - 4 - h)}px`;
+    egrid.style.setProperty('--eo', `${box.left - left}px ${below ? 'top' : 'bottom'}`);
+  }
+  /** Follows the field's emoji button when the list under it scrolls or redraws. */
+  function anchorGrid() {
+    if (grid?.for.kind !== 'field') return;
+    const ta = gridField(grid.for);
+    const btn = ta?.closest('.inp, .compose')?.querySelector('[data-act="emoji-insert"]');
+    if (!btn) return closeGrid();
+    grid.at = btn.getBoundingClientRect();
+    placeGrid();
+  }
+  function drawGrid() {
+    if (!grid) return;
+    const { quick, rest } = gridEmoji(egInput.value, REACTIONS);
+    grid.items = [...quick, ...rest];
+    grid.index = 0;
+    egList.innerHTML = emojiGridHtml(quick, rest, 0);
+    egList.scrollTop = 0;
+    setGridIndex(0);
+  }
+  function setGridIndex(i: number) {
+    if (!grid) return;
+    grid.index = Math.max(0, Math.min(i, grid.items.length - 1));
+    for (const el of egList.querySelectorAll('.emo.on')) {
+      el.classList.remove('on');
+      el.setAttribute('aria-selected', 'false');
+    }
+    const on = egList.querySelector<HTMLElement>(`#eg-${grid.index}`);
+    on?.classList.add('on');
+    on?.setAttribute('aria-selected', 'true');
+    if (on) egInput.setAttribute('aria-activedescendant', on.id);
+    else egInput.removeAttribute('aria-activedescendant');
+    egFoot.innerHTML = emojiFootHtml(grid.items[grid.index]);
+    if (!on) return;
+    if (on.offsetTop < egList.scrollTop) egList.scrollTop = on.offsetTop - 4;
+    else if (on.offsetTop + on.offsetHeight > egList.scrollTop + egList.clientHeight)
+      egList.scrollTop = on.offsetTop + on.offsetHeight - egList.clientHeight + 8;
+  }
+  function pickGrid(char: string) {
+    const g = grid?.for;
+    if (!g) return;
+    closeGrid();
+    if (g.kind === 'react') return reactWith(g.from, char);
+    const ta = gridField(g);
+    if (!ta) return;
+    const next = insertAtCaret(ta.value, g.start, g.end, char);
+    ta.value = next.text;
+    ta.focus();
+    ta.setSelectionRange(next.caret, next.caret);
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  /** Grid keys, while its search field has focus: arrows move, Enter picks, Esc closes. */
+  function gridKey(e: KeyboardEvent): boolean {
+    if (!grid || e.isComposing || e.composedPath()[0] !== egInput) return false;
+    const step: Record<string, number> = {
+      ArrowRight: 1,
+      ArrowLeft: -1,
+      ArrowDown: GRID_COLS,
+      ArrowUp: -GRID_COLS,
+    };
+    if (e.key in step) setGridIndex(grid.index + step[e.key]!);
+    else if (e.key === 'Enter') {
+      const cur = grid.items[grid.index];
+      if (cur) pickGrid(cur.char);
+    } else if (e.key === 'Escape') closeGrid(true);
+    else return false;
+    e.preventDefault();
+    e.stopPropagation();
+    return true;
+  }
+  egInput.addEventListener('input', () => {
+    drawGrid();
+    placeGrid();
+  });
+  egList.addEventListener('mouseover', (e) => {
+    const cell = (e.target as Element).closest<HTMLElement>('[data-i]');
+    if (cell && grid && Number(cell.dataset.i) !== grid.index) setGridIndex(Number(cell.dataset.i));
+  });
 
   function updateHint(ta: HTMLTextAreaElement) {
     const box = ta.closest('.inp, .field');
@@ -1126,6 +1309,7 @@ import {
     }
     if (pick && !pick.ta.isConnected) closePicker();
     else if (pick) drawPicker();
+    anchorGrid();
   }
 
   async function sendReply(id: string) {
@@ -1932,12 +2116,29 @@ import {
       const emoji = parseEmoji(el.dataset.v);
       const from = bar;
       closeBar();
-      if (!emoji) return;
-      if (from.kind === 'selection') void reactOnPage(from.range, emoji);
-      else if (from.kind === 'target') void setReaction(from.thread, from.to, emoji, 'add');
+      if (emoji && from.kind !== 'closed') reactWith(from, emoji);
+    },
+    'emoji-more': () => {
+      if (bar.kind === 'closed') return;
+      const from = bar;
+      const at = qbar.getBoundingClientRect();
+      closeBar();
+      openGrid({ kind: 'react', from }, at);
+    },
+    'emoji-insert': (el) => {
+      const ta = el.closest('.inp, .compose')?.querySelector('textarea');
+      if (!ta) return;
+      if (grid?.for.kind === 'field' && gridField(grid.for) === ta) return closeGrid(true);
+      const field = { kind: 'field', ta, start: ta.selectionStart, end: ta.selectionEnd } as const;
+      openGrid(field, el.getBoundingClientRect());
+    },
+    'emoji-pick': (el) => {
+      const emoji = parseEmoji(el.dataset.v);
+      if (emoji) pickGrid(emoji);
     },
     react: (el) => {
-      const emoji = parseEmoji(el.dataset.v);
+      // A chip toggles what is stored, even an emoji this browser cannot check.
+      const emoji = el.dataset.v;
       if (emoji) void setReaction(idOf(el), el.dataset.to ?? '', emoji, 'toggle');
     },
     'react-menu': (el) => {
@@ -1968,8 +2169,11 @@ import {
   // Pressing Comment or the quick bar must not collapse a selection made first.
   root.addEventListener('mousedown', (e) => {
     const target = e.target as Element;
-    if (target.closest('[data-act="pick"], .qbar, .mpick')) e.preventDefault();
+    if (target.closest('[data-act="pick"], [data-act="emoji-insert"], .qbar, .mpick, .eg'))
+      e.preventDefault();
     if (menuOpen && !e.composedPath().includes(menu)) closeMenu();
+    if (grid && !e.composedPath().includes(egrid) && !target.closest('[data-act="emoji-insert"]'))
+      closeGrid();
     if (!e.composedPath().includes(qbar) && !target.closest('[data-act="react-menu"]')) closeBar();
   });
   // A sign-in picture that fails to load (expired, blocked) leaves the initials under it.
@@ -1983,6 +2187,12 @@ import {
   root.addEventListener('input', (e) => {
     const ta = e.target;
     if (!(ta instanceof HTMLTextAreaElement)) return;
+    const typed = e as InputEvent;
+    const done = shortcodeOnInput(typed.inputType, typed.data, ta.value, ta.selectionStart);
+    if (done) {
+      ta.value = done.text;
+      ta.setSelectionRange(done.caret, done.caret);
+    }
     autogrow(ta);
     if (ta.dataset.keep) buffers.set(ta.dataset.keep, ta.value);
     const send = ta.parentElement?.querySelector<HTMLButtonElement>('.send');
@@ -2027,8 +2237,9 @@ import {
 
   // The hotkey survives hiding: it toggles the whole host in and out.
   const onKey = (e: KeyboardEvent) => {
-    if (pickerKey(e)) return;
+    if (pickerKey(e) || gridKey(e)) return;
     if (e.key === 'Escape') {
+      closeGrid();
       setPick(false);
       closePop();
       closeMenu();
@@ -2059,12 +2270,14 @@ import {
     else if (pop.classList.contains('show')) closePop();
     closeMenu();
     closeBar();
+    closeGrid();
   };
   for (const scroller of [panelEl, pop])
     scroller.addEventListener(
       'scroll',
       () => {
         if (bar.kind === 'target') closeBar();
+        anchorGrid();
         placePicker();
       },
       true,

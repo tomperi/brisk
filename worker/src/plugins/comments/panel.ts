@@ -1,4 +1,5 @@
 import type { Point, Quote } from './anchor';
+import type { EmojiMatch } from './emoji';
 import { icon, type IconName } from './icons';
 import { agentStatus, type MentionItem, type PickOption } from './mention-ui';
 import { agentLogo } from './logos';
@@ -206,7 +207,32 @@ export const emojiRowHtml = () =>
   REACTIONS.map(
     (e) =>
       `<button class="emo" data-act="emoji" data-v="${e}" aria-label="React with ${e}">${e}</button>`,
-  ).join('');
+  ).join('') +
+  `<button class="emo more" data-act="emoji-more" aria-label="More emoji" data-tip="More emoji">${icon('plus')}</button>`;
+
+/** The smile button that opens the emoji grid for the comment field beside it. */
+export const emojiButtonHtml = () =>
+  `<button class="ib eb" data-act="emoji-insert" aria-label="Add emoji" data-tip="Add emoji">${icon('smile')}</button>`;
+
+const gridCell = (e: EmojiMatch, i: number, index: number) =>
+  `<button class="emo${i === index ? ' on' : ''}" role="option" id="eg-${i}" aria-selected="${i === index}" tabindex="-1" data-act="emoji-pick" data-v="${escapeHtml(e.char)}" data-i="${i}" aria-label=":${escapeHtml(e.name)}:">${e.char}</button>`;
+
+/** The emoji grid's cells: the quick row, a hairline, then the rest. `index` is
+ *  the highlighted one, counted across both. */
+export function emojiGridHtml(
+  quick: readonly EmojiMatch[],
+  rest: readonly EmojiMatch[],
+  index: number,
+): string {
+  if (!quick.length && !rest.length) return '<p class="enone">No emoji found</p>';
+  const first = quick.map((e, i) => gridCell(e, i, index)).join('');
+  const more = rest.map((e, i) => gridCell(e, quick.length + i, index)).join('');
+  return first && more ? `${first}<div class="esep" role="separator"></div>${more}` : first + more;
+}
+
+/** The grid's footer: the highlighted emoji and its shortcode. */
+export const emojiFootHtml = (e: EmojiMatch | undefined) =>
+  e ? `<span class="ej" aria-hidden="true">${e.char}</span><b>:${escapeHtml(e.name)}:</b>` : '';
 
 export const quickBarHtml = (step: 'actions' | 'emoji') =>
   step === 'emoji'
@@ -222,9 +248,9 @@ function reactionsHtml(rs: readonly Reaction[], to: string, o: ThreadOpts, live:
       .map((p) => (sameEmail(p.email, o.me) ? 'You' : p.name || p.email))
       .join(', ');
     const act = live
-      ? ` data-act="react" data-v="${r.emoji}" data-to="${escapeHtml(to)}" aria-pressed="${!!r.mine}"`
+      ? ` data-act="react" data-v="${escapeHtml(r.emoji)}" data-to="${escapeHtml(to)}" aria-pressed="${!!r.mine}"`
       : ' disabled';
-    return `<button class="rc${r.mine ? ' on' : ''}"${act} data-tip="${escapeHtml(names)}" aria-label="${escapeHtml(`${r.emoji} ${r.by.length}: ${names}`)}"><span class="e">${r.emoji}</span>${r.by.length}</button>`;
+    return `<button class="rc${r.mine ? ' on' : ''}"${act} data-tip="${escapeHtml(names)}" aria-label="${escapeHtml(`${r.emoji} ${r.by.length}: ${names}`)}"><span class="e">${escapeHtml(r.emoji)}</span>${r.by.length}</button>`;
   });
   const add =
     live && o.open
@@ -298,7 +324,7 @@ function openFooter(t: Thread, o: ThreadOpts): string {
   const agent = said
     ? `<p class="agent-st ${said.tone}" role="status">${icon('agent')}<span>${escapeHtml(said.text)}</span></p>`
     : '';
-  const reply = `<div class="inp"><textarea rows="1" placeholder="Reply…" aria-label="Reply" data-reply="${escapeHtml(t.id)}" data-keep="reply:${escapeHtml(t.id)}"></textarea><button class="send" data-act="reply" aria-label="Send reply" title="Send (⌘↵)" disabled>${icon('send')}</button></div>`;
+  const reply = `<div class="inp"><textarea rows="1" placeholder="Reply…" aria-label="Reply" data-reply="${escapeHtml(t.id)}" data-keep="reply:${escapeHtml(t.id)}"></textarea>${emojiButtonHtml()}<button class="send" data-act="reply" aria-label="Send reply" title="Send (⌘↵)" disabled>${icon('send')}</button></div>`;
   const status =
     t.status === 'resolved'
       ? btn('reopen', 'Reopen', { icon: 'reopen' })
@@ -316,7 +342,7 @@ export function threadHtml(t: Thread, o: ThreadOpts): string {
       : '';
   const head = `<div class="row"${toggle}>${authorAvatar(t)}${authorName(t)}${statusTag(t)}${timeHtml(t.createdAt)}<span class="num">${o.site ? `${escapeHtml(o.site)} ` : ''}#${t.num}</span>${t.unread ? '<span class="dot" role="img" aria-label="Unread"></span>' : ''}</div>`;
   const said = t.reaction
-    ? `<div class="rxq"><span class="rxe" role="img" aria-label="Reacted ${t.reaction}">${t.reaction}</span>${anchorHtml(t, o.lost, o.open)}</div>`
+    ? `<div class="rxq"><span class="rxe" role="img" aria-label="Reacted ${escapeHtml(t.reaction)}">${escapeHtml(t.reaction)}</span>${anchorHtml(t, o.lost, o.open)}</div>`
     : `${anchorHtml(t, o.lost, o.open)}<p class="tx">${bodyText(t, o)}</p>`;
   const body = `<div class="bd">${said}${reactionsHtml(t.reactions, t.id, o, reactable(t))}${o.open ? '' : collapsedMeta(t, o)}</div>`;
   const tools = o.surface === 'panel' && !o.open ? quickTools(t) : '';
@@ -382,10 +408,15 @@ export const ANY_AGENT_PICK_NOTE = 'The first agent session listening on this si
 export const agentPickNote = (tool: string) =>
   `Replies here while a teammate's ${tool} session listens`;
 
-/** The @ picker's rows. `index` is the highlighted one. */
+/** The @ and : pickers' rows. `index` is the highlighted one. */
 export const pickerHtml = (options: readonly PickOption[], index: number) =>
   options
     .map((o, i) => {
+      const attrs = `role="option" id="mp-${i}" aria-selected="${i === index}" data-act="pick-mention" data-v="${i}"`;
+      if (o.kind === 'emoji') {
+        const { char, name } = o.match;
+        return `<div class="po pe${i === index ? ' on' : ''}" ${attrs}><span class="ej">${char}</span><b>:${escapeHtml(name)}:</b></div>`;
+      }
       const agent = o.kind === 'agent' ? agentOf(o.id) : undefined;
       const [av, name, sub] =
         o.kind === 'agent'
@@ -399,7 +430,7 @@ export const pickerHtml = (options: readonly PickOption[], index: number) =>
               o.person.name || o.person.email,
               o.person.email,
             ];
-      return `<div class="po${i === index ? ' on' : ''}${o.kind === 'agent' ? ' agent' : ''}" role="option" id="mp-${i}" aria-selected="${i === index}" data-act="pick-mention" data-v="${i}">${av}<span class="pn"><b>${escapeHtml(name)}</b><small>${escapeHtml(sub)}</small></span></div>`;
+      return `<div class="po${i === index ? ' on' : ''}${o.kind === 'agent' ? ' agent' : ''}" ${attrs}>${av}<span class="pn"><b>${escapeHtml(name)}</b><small>${escapeHtml(sub)}</small></span></div>`;
     })
     .join('');
 

@@ -850,7 +850,8 @@ describe('comment reactions', () => {
   });
 
   it.each([
-    [{ reaction: '🙃', text: '' }, 'unknown reaction'],
+    [{ reaction: 'ok', text: '' }, 'one emoji'],
+    [{ reaction: '👍👍', text: '' }, 'one emoji'],
     [{ reaction: '👍', text: 'hi' }, 'no text'],
     [{ text: '' }, 'text are required'],
     [{ text: 'x', reactTo: 'abc' }, 'reactTo needs'],
@@ -858,6 +859,22 @@ describe('comment reactions', () => {
     const res = await post('create', args);
     expect(res.status).toBe(400);
     expect((await res.json<{ error: string }>()).error).toContain(error);
+  });
+
+  it('takes any one emoji, not only the quick eight, and stores a text-style one as emoji', async () => {
+    const { head, reply } = await thread();
+    const { result: fox } = await act('react', { site: SITE, id: head, emoji: '🦊' });
+    const { result: dev } = await act('react', { site: SITE, id: reply, emoji: '👩🏽‍💻' });
+    const { result: heart } = await act('react', { site: SITE, id: head, emoji: '❤' });
+    expect(fox).toMatchObject({ reaction: '🦊', reactTo: head });
+    expect(dev).toMatchObject({ reaction: '👩🏽‍💻', reactTo: reply });
+    expect(heart.reaction).toBe('❤️');
+    const { result: again } = await act('react', { site: SITE, id: head, emoji: '❤️' });
+    expect(again.id).toBe(heart.id);
+    const shown = (await act('show', { site: SITE, id: head })).result as unknown as string;
+    expect(shown).toContain('🦊 ×1 (Dev)');
+    const res = await post('react', { id: head, emoji: 'lol' });
+    expect(res.status).toBe(400);
   });
 
   it('refuses a reactTo outside the thread and a reaction to a reaction', async () => {

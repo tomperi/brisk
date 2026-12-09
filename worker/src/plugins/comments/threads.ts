@@ -7,10 +7,31 @@ export type Filter = 'unread' | Status;
 export type Scope = 'page' | 'site';
 export const FILTERS: readonly Filter[] = ['unread', 'open', 'resolved', 'deleted'];
 
+/** The quick row: one click reacts with these. Any other single emoji works too. */
 export const REACTIONS = ['👍', '❤️', '😂', '🎉', '👀', '✅', '❓', '🔥'] as const;
-export type Emoji = (typeof REACTIONS)[number];
-export const parseEmoji = (raw: unknown): Emoji | null =>
-  (REACTIONS as readonly unknown[]).includes(raw) ? (raw as Emoji) : null;
+/** One emoji, as `parseEmoji` returns it. */
+export type Emoji = string;
+/** One emoji, for browsers without the regex v flag. Looser than RGI_Emoji. */
+export const LOOSE_ONE_EMOJI =
+  /^(?:\p{Regional_Indicator}{2}|[#*0-9]\u{FE0F}?\u{20E3}|\p{Extended_Pictographic}\u{FE0F}?\p{Emoji_Modifier}?(?:\u{200D}\p{Extended_Pictographic}\u{FE0F}?\p{Emoji_Modifier}?)*)$/u;
+const ONE_EMOJI: RegExp = (() => {
+  try {
+    return new RegExp('^\\p{RGI_Emoji}$', 'v');
+  } catch {
+    return LOOSE_ONE_EMOJI;
+  }
+})();
+/** A check for one emoji and nothing else, null otherwise. A text-style one (❤)
+ *  comes back in its emoji style (❤️), so both count as the same reaction. */
+export const emojiParser =
+  (one: RegExp) =>
+  (raw: unknown): Emoji | null => {
+    if (typeof raw !== 'string' || !raw || raw.length > 32) return null;
+    if (one.test(raw)) return raw;
+    const styled = raw + '\u{FE0F}';
+    return one.test(styled) ? styled : null;
+  };
+export const parseEmoji = emojiParser(ONE_EMOJI);
 
 export interface Person {
   name: string;
@@ -140,10 +161,15 @@ const statusOf = (d: StoredDoc): Status =>
   d.deleted ? 'deleted' : d.resolved ? 'resolved' : 'open';
 const lower = (s: string) => s.trim().toLowerCase();
 
+/** A reaction as stored. Writes check it is one emoji; reads keep it, since an
+ *  older browser's check can refuse a newer emoji. */
+const storedEmoji = (v: unknown): Emoji | null =>
+  typeof v === 'string' && v && v.length <= 32 ? v : null;
+
 function groupReactions(docs: readonly StoredDoc[], me: string): Reaction[] {
   const out: Reaction[] = [];
   for (const d of docs) {
-    const emoji = parseEmoji(d.reaction);
+    const emoji = storedEmoji(d.reaction);
     if (!emoji) continue;
     const person = { name: str(d.createdBy), email: str(d.createdByEmail) };
     const who = lower(person.email || person.name);
@@ -198,7 +224,7 @@ export function buildThreads(input: {
         onBehalfOfName: str(d.onBehalfOfName),
         picture: str(d.createdByPicture),
         claim: claimOf(d.claim),
-        reaction: parseEmoji(d.reaction),
+        reaction: storedEmoji(d.reaction),
         createdAt: d.createdAt,
         activityAt: own
           .filter((r) => !r.deleted)
