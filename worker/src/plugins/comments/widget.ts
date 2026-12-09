@@ -906,7 +906,10 @@ import {
     // A composer whose post is in flight stays open until the post settles.
     if (pop.querySelector('[data-cancel]:disabled')) return;
     if (pick && pop.contains(pick.ta)) closePicker();
-    if (grid?.for.kind === 'field' && pop.contains(grid.for.ta)) closeGrid();
+    if (grid?.for.kind === 'field') {
+      const field = gridField(grid.for);
+      if (!field || pop.contains(field)) closeGrid();
+    }
     const wasShowing = pop.classList.contains('show');
     pop.classList.remove('in');
     popCloseTimer = setTimeout(() => pop.classList.remove('show'), 160);
@@ -1135,13 +1138,15 @@ import {
   let grid: { for: GridFor; items: EmojiMatch[]; index: number; at: DOMRect } | null = null;
   const GRID_COLS = 8;
 
-  /** The field the grid writes into; a reply field redrawn since keeps its key. */
+  /** The field the grid writes into, followed to its new node after a redraw (by its key). */
   function gridField(g: Extract<GridFor, { kind: 'field' }>): HTMLTextAreaElement | null {
     if (g.ta.isConnected) return g.ta;
     const keep = g.ta.dataset.keep;
-    return keep
+    const now = keep
       ? root.querySelector<HTMLTextAreaElement>(`textarea[data-keep="${CSS.escape(keep)}"]`)
       : null;
+    if (now) g.ta = now;
+    return now;
   }
   function openGrid(target: GridFor, at: DOMRect) {
     closePicker();
@@ -2095,7 +2100,7 @@ import {
     'emoji-insert': (el) => {
       const ta = el.closest('.inp, .compose')?.querySelector('textarea');
       if (!ta) return;
-      if (grid?.for.kind === 'field' && grid.for.ta === ta) return closeGrid(true);
+      if (grid?.for.kind === 'field' && gridField(grid.for) === ta) return closeGrid(true);
       const field = { kind: 'field', ta, start: ta.selectionStart, end: ta.selectionEnd } as const;
       openGrid(field, el.getBoundingClientRect());
     },
