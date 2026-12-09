@@ -170,6 +170,9 @@ describe('emoji pickers', () => {
     const html = emojiGridHtml(all.quick, all.rest, 9);
     expect(html.indexOf('class="esep"')).toBeGreaterThan(html.indexOf('id="eg-7"'));
     expect(html).toContain('id="eg-9" aria-selected="true"');
+    expect(gridEmoji(':tada', REACTIONS).rest[0]!.char).toBe('🎉');
+    expect(gridEmoji(' :tada: ', REACTIONS).rest[0]!.char).toBe('🎉');
+    expect(gridEmoji(':', REACTIONS).quick).toHaveLength(8);
     const found = gridEmoji('new york', REACTIONS);
     expect(found.quick).toEqual([]);
     expect(found.rest.map((e) => e.char)).toContain('🗽');

@@ -227,12 +227,13 @@ export function completeShortcode(
 }
 
 /** What the grid picker shows: `quick` then the rest of the list, or every
- *  match for a search. */
+ *  match for a search. Colons around the search are ignored (`:tada:`). */
 export function gridEmoji(
   query: string,
   quick: readonly string[],
 ): { quick: EmojiMatch[]; rest: EmojiMatch[] } {
-  if (snake(query)) return { quick: [], rest: searchEmoji(query, EMOJI.length) };
+  const q = query.trim().replace(/^:+|:+$/g, '');
+  if (snake(q)) return { quick: [], rest: searchEmoji(q, EMOJI.length) };
   const cell = (e: EmojiEntry) => ({ char: e.char, name: e.names[0]! });
   const first = quick.map((c) => EMOJI.find((e) => e.char === c)).filter((e) => !!e);
   return {
