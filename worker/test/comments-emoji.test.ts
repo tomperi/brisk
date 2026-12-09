@@ -5,8 +5,10 @@ import {
   emojiNamed,
   emojiQuery,
   gridEmoji,
+  insertAtCaret,
   insertEmoji,
   searchEmoji,
+  shortcodeOnInput,
 } from '../src/plugins/comments/emoji';
 import { enterPicks, type PickOption } from '../src/plugins/comments/mention-ui';
 import {
@@ -118,6 +120,30 @@ describe('insertEmoji', () => {
   it('puts the emoji in place of the query and the rest of the name, nothing else', () => {
     expect(insertEmoji('ship :roc', 5, 9, '🚀')).toEqual({ text: 'ship 🚀', caret: 7 });
     expect(insertEmoji(':rocket now', 0, 3, '🚀')).toEqual({ text: '🚀 now', caret: 2 });
+  });
+});
+
+describe('insertAtCaret', () => {
+  it('puts a grid pick at the saved caret or over the saved selection', () => {
+    expect(insertAtCaret('ship it', 4, 4, '🚀')).toEqual({ text: 'ship🚀 it', caret: 6 });
+    expect(insertAtCaret('ship it', 5, 7, '🎉')).toEqual({ text: 'ship 🎉', caret: 7 });
+  });
+
+  it('clamps a caret saved before the text got shorter', () => {
+    expect(insertAtCaret('ok', 9, 12, '👍')).toEqual({ text: 'ok👍', caret: 4 });
+    expect(insertAtCaret('ok', 2, 1, '👍')).toEqual({ text: 'ok👍', caret: 4 });
+  });
+});
+
+describe('shortcodeOnInput', () => {
+  it('converts only when the colon that closes a name is typed', () => {
+    expect(shortcodeOnInput('insertText', ':', 'done :tada:', 11)).toEqual({
+      text: 'done 🎉',
+      caret: 7,
+    });
+    expect(shortcodeOnInput('insertText', 'a', 'done :tada:', 11)).toBeNull();
+    expect(shortcodeOnInput('insertFromPaste', ':tada:', ':tada:', 6)).toBeNull();
+    expect(shortcodeOnInput(undefined, undefined, ':tada:', 6)).toBeNull();
   });
 });
 

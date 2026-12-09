@@ -226,6 +226,26 @@ export function completeShortcode(
   return { text: text.slice(0, start) + char + text.slice(caret), caret: start + char.length };
 }
 
+/** The `:name:` an input event just closed, as its emoji; null for any other input. */
+export const shortcodeOnInput = (
+  inputType: string | undefined,
+  data: string | null | undefined,
+  text: string,
+  caret: number,
+) => (inputType === 'insertText' && data === ':' ? completeShortcode(text, caret) : null);
+
+/** `char` over the selection a grid pick saved, clamped to the text as it is now. */
+export function insertAtCaret(
+  text: string,
+  start: number,
+  end: number,
+  char: string,
+): { text: string; caret: number } {
+  const s = Math.min(start, text.length);
+  const e = Math.min(Math.max(end, s), text.length);
+  return { text: text.slice(0, s) + char + text.slice(e), caret: s + char.length };
+}
+
 /** What the grid picker shows: `quick` then the rest of the list, or every
  *  match for a search. Colons around the search are ignored (`:tada:`). */
 export function gridEmoji(

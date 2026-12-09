@@ -13,11 +13,12 @@ import {
 } from './anchor';
 import { submitComment, type NewComment } from './compose';
 import {
-  completeShortcode,
   emojiQuery,
   gridEmoji,
+  insertAtCaret,
   insertEmoji,
   searchEmoji,
+  shortcodeOnInput,
   type EmojiMatch,
 } from './emoji';
 import { icon } from './icons';
@@ -1213,11 +1214,10 @@ import {
     if (g.kind === 'react') return reactWith(g.from, char);
     const ta = gridField(g);
     if (!ta) return;
-    const start = Math.min(g.start, ta.value.length);
-    const end = Math.min(Math.max(g.end, start), ta.value.length);
-    ta.value = ta.value.slice(0, start) + char + ta.value.slice(end);
+    const next = insertAtCaret(ta.value, g.start, g.end, char);
+    ta.value = next.text;
     ta.focus();
-    ta.setSelectionRange(start + char.length, start + char.length);
+    ta.setSelectionRange(next.caret, next.caret);
     ta.dispatchEvent(new Event('input', { bubbles: true }));
   }
   /** Grid keys, while its search field has focus: arrows move, Enter picks, Esc closes. */
@@ -2155,10 +2155,7 @@ import {
     const ta = e.target;
     if (!(ta instanceof HTMLTextAreaElement)) return;
     const typed = e as InputEvent;
-    const done =
-      typed.inputType === 'insertText' && typed.data === ':'
-        ? completeShortcode(ta.value, ta.selectionStart)
-        : null;
+    const done = shortcodeOnInput(typed.inputType, typed.data, ta.value, ta.selectionStart);
     if (done) {
       ta.value = done.text;
       ta.setSelectionRange(done.caret, done.caret);
