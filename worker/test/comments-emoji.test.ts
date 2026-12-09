@@ -46,13 +46,12 @@ describe('searchEmoji', () => {
     expect(chars('happy')).toEqual(expect.arrayContaining(['😀', '😄']));
   });
 
-  it('says which keyword matched, and nothing when a shortcode did', () => {
+  it('names the shortcode that matched, else the main one', () => {
     expect(searchEmoji('new').find((m) => m.char === '🗽')).toEqual({
       char: '🗽',
       name: 'statue_of_liberty',
-      keyword: 'new york',
     });
-    expect(searchEmoji('+1')[0]).toEqual({ char: '👍', name: '+1', keyword: '' });
+    expect(searchEmoji('+1')[0]).toEqual({ char: '👍', name: '+1' });
   });
 
   it('ranks an exact name, a name prefix, a word in a name, then keywords', () => {
@@ -61,7 +60,7 @@ describe('searchEmoji', () => {
     expect(smile[0]!.name).toBe('smile');
     const tier = (name: string) => smile.findIndex((m) => m.name === name);
     expect(tier('sweat_smile')).toBeGreaterThan(tier('smile'));
-    expect(smile.findIndex((m) => m.keyword)).toBeGreaterThan(tier('sweat_smile'));
+    expect(tier('grinning')).toBeGreaterThan(tier('sweat_smile'));
     expect(searchEmoji('heart', 50).some((m) => m.name === 'heart_eyes')).toBe(true);
   });
 
@@ -125,19 +124,17 @@ describe('parseEmoji', () => {
 });
 
 describe('emoji pickers', () => {
-  it('renders a : picker row with the emoji, its shortcode, and the keyword that matched', () => {
+  it('renders a : picker row with only the emoji and its shortcode', () => {
     const html = pickerHtml(
       [
-        { kind: 'emoji', match: { char: '🗽', name: 'statue_of_liberty', keyword: 'new york' } },
-        { kind: 'emoji', match: { char: '🆕', name: 'new', keyword: '' } },
+        { kind: 'emoji', match: { char: '🗽', name: 'statue_of_liberty' } },
+        { kind: 'emoji', match: { char: '🆕', name: 'new' } },
       ],
       1,
     );
-    expect(html).toContain(
-      '<span class="ej">🗽</span><b>:statue_of_liberty:</b><small>new york</small>',
-    );
+    expect(html).toContain('<span class="ej">🗽</span><b>:statue_of_liberty:</b></div>');
     expect(html).toContain('id="mp-1" aria-selected="true"');
-    expect(html).not.toContain('<b>:new:</b><small>');
+    expect(html).not.toContain('<small>');
   });
 
   it('adds a More button after the eight quick reactions', () => {
@@ -158,8 +155,8 @@ describe('emoji pickers', () => {
     expect(found.quick).toEqual([]);
     expect(found.rest.map((e) => e.char)).toContain('🗽');
     expect(emojiGridHtml([], [], 0)).toContain('No emoji found');
-    expect(emojiFootHtml(found.rest.find((e) => e.char === '🗽'))).toContain(
-      '<b>:statue_of_liberty:</b><small>new york</small>',
+    expect(emojiFootHtml(found.rest.find((e) => e.char === '🗽'))).toBe(
+      '<span class="ej" aria-hidden="true">🗽</span><b>:statue_of_liberty:</b>',
     );
   });
 });

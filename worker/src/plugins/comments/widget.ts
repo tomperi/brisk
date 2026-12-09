@@ -18,7 +18,7 @@ import {
   gridEmoji,
   insertEmoji,
   searchEmoji,
-  type GridEmoji,
+  type EmojiMatch,
 } from './emoji';
 import { icon } from './icons';
 import {
@@ -1113,7 +1113,7 @@ import {
   type GridFor =
     | { kind: 'field'; ta: HTMLTextAreaElement; start: number; end: number }
     | { kind: 'react'; from: Exclude<Bar, { kind: 'closed' }> };
-  let grid: { for: GridFor; items: GridEmoji[]; index: number; at: DOMRect } | null = null;
+  let grid: { for: GridFor; items: EmojiMatch[]; index: number; at: DOMRect } | null = null;
   const GRID_COLS = 8;
 
   /** The field the grid writes into; a reply field redrawn since keeps its key. */

@@ -173,8 +173,6 @@ export interface EmojiMatch {
   char: string;
   /** The shortcode that matched, else the main one. */
   name: string;
-  /** The keyword that matched, '' when a shortcode did. */
-  keyword: string;
 }
 
 const snake = (s: string) => s.trim().toLowerCase().replace(/\s+/g, '_');
@@ -190,10 +188,10 @@ export function searchEmoji(query: string, limit = 8): EmojiMatch[] {
     const exact = e.names.find((n) => n === q);
     const prefix = exact ?? e.names.find((n) => n.startsWith(q));
     const inner = prefix ?? e.names.find((n) => hasWord(n, q));
-    const keyword = inner ? undefined : e.keywords.find((k) => hasWord(snake(k), q));
+    const keyword = !inner && e.keywords.some((k) => hasWord(snake(k), q));
     const tier = exact ? 0 : prefix ? 1 : inner ? 2 : keyword ? 3 : -1;
     if (tier < 0) continue;
-    tiers[tier]!.push({ char: e.char, name: inner ?? e.names[0]!, keyword: keyword ?? '' });
+    tiers[tier]!.push({ char: e.char, name: inner ?? e.names[0]! });
   }
   return tiers.flat().slice(0, limit);
 }
@@ -228,20 +226,14 @@ export function completeShortcode(
   return { text: text.slice(0, start) + char + text.slice(caret), caret: start + char.length };
 }
 
-export interface GridEmoji {
-  char: string;
-  name: string;
-  keyword: string;
-}
-
 /** What the grid picker shows: `quick` then the rest of the list, or every
  *  match for a search. */
 export function gridEmoji(
   query: string,
   quick: readonly string[],
-): { quick: GridEmoji[]; rest: GridEmoji[] } {
+): { quick: EmojiMatch[]; rest: EmojiMatch[] } {
   if (snake(query)) return { quick: [], rest: searchEmoji(query, EMOJI.length) };
-  const cell = (e: EmojiEntry) => ({ char: e.char, name: e.names[0]!, keyword: '' });
+  const cell = (e: EmojiEntry) => ({ char: e.char, name: e.names[0]! });
   const first = quick.map((c) => EMOJI.find((e) => e.char === c)).filter((e) => !!e);
   return {
     quick: first.map(cell),

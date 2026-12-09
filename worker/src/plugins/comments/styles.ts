@@ -395,8 +395,7 @@ textarea::placeholder { color: var(--fg-muted); }
 .bar .eb { margin-right: auto; }
 .bar .eb[data-tip]::after { top: auto; bottom: calc(100% + 6px); left: 0; right: auto; }
 .po.pe { min-height: 32px; gap: 6px; }
-.pe b { font-weight: 500; color: var(--fg); white-space: nowrap; }
-.pe small { margin-left: auto; padding-left: 8px; font-size: 12px; color: var(--fg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pe b { font-weight: 500; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ej { width: 24px; flex: none; text-align: center; font-size: 18px; line-height: 24px; }
 .egrid {
   position: fixed; display: none; z-index: 7; width: 288px; pointer-events: auto;
@@ -423,8 +422,6 @@ textarea::placeholder { color: var(--fg-muted); }
 .enone { grid-column: 1 / -1; padding: 20px 0; text-align: center; font-size: 12px; color: var(--fg-muted); }
 .ef { display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px 0 8px; border-top: 1px solid var(--line); font-size: 12px; min-width: 0; }
 .ef b { font-weight: 500; color: var(--fg-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ef small { margin-left: auto; font-size: 12px; color: var(--fg-muted); white-space: nowrap; }
-
 .menu {
   position: fixed; min-width: 232px; padding: 4px; pointer-events: auto; background: var(--bg);
   border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow-pop); display: none;

@@ -1,5 +1,5 @@
 import type { Point, Quote } from './anchor';
-import type { GridEmoji } from './emoji';
+import type { EmojiMatch } from './emoji';
 import { icon, type IconName } from './icons';
 import { agentStatus, type MentionItem, type PickOption } from './mention-ui';
 import { agentLogo } from './logos';
@@ -214,14 +214,14 @@ export const emojiRowHtml = () =>
 export const emojiButtonHtml = () =>
   `<button class="ib eb" data-act="emoji-insert" aria-label="Add emoji" data-tip="Add emoji">${icon('smile')}</button>`;
 
-const gridCell = (e: GridEmoji, i: number, index: number) =>
+const gridCell = (e: EmojiMatch, i: number, index: number) =>
   `<button class="emo${i === index ? ' on' : ''}" role="option" id="eg-${i}" aria-selected="${i === index}" tabindex="-1" data-act="emoji-pick" data-v="${escapeHtml(e.char)}" data-i="${i}" aria-label=":${escapeHtml(e.name)}:">${e.char}</button>`;
 
 /** The emoji grid's cells: the quick row, a hairline, then the rest. `index` is
  *  the highlighted one, counted across both. */
 export function emojiGridHtml(
-  quick: readonly GridEmoji[],
-  rest: readonly GridEmoji[],
+  quick: readonly EmojiMatch[],
+  rest: readonly EmojiMatch[],
   index: number,
 ): string {
   if (!quick.length && !rest.length) return '<p class="enone">No emoji found</p>';
@@ -230,11 +230,9 @@ export function emojiGridHtml(
   return first && more ? `${first}<div class="esep" role="separator"></div>${more}` : first + more;
 }
 
-/** The grid's footer: the highlighted emoji, its shortcode, and the keyword a search matched. */
-export const emojiFootHtml = (e: GridEmoji | undefined) =>
-  e
-    ? `<span class="ej" aria-hidden="true">${e.char}</span><b>:${escapeHtml(e.name)}:</b>${e.keyword ? `<small>${escapeHtml(e.keyword)}</small>` : ''}`
-    : '';
+/** The grid's footer: the highlighted emoji and its shortcode. */
+export const emojiFootHtml = (e: EmojiMatch | undefined) =>
+  e ? `<span class="ej" aria-hidden="true">${e.char}</span><b>:${escapeHtml(e.name)}:</b>` : '';
 
 export const quickBarHtml = (step: 'actions' | 'emoji') =>
   step === 'emoji'
@@ -416,8 +414,8 @@ export const pickerHtml = (options: readonly PickOption[], index: number) =>
     .map((o, i) => {
       const attrs = `role="option" id="mp-${i}" aria-selected="${i === index}" data-act="pick-mention" data-v="${i}"`;
       if (o.kind === 'emoji') {
-        const { char, name, keyword } = o.match;
-        return `<div class="po pe${i === index ? ' on' : ''}" ${attrs}><span class="ej">${char}</span><b>:${escapeHtml(name)}:</b>${keyword ? `<small>${escapeHtml(keyword)}</small>` : ''}</div>`;
+        const { char, name } = o.match;
+        return `<div class="po pe${i === index ? ' on' : ''}" ${attrs}><span class="ej">${char}</span><b>:${escapeHtml(name)}:</b></div>`;
       }
       const agent = o.kind === 'agent' ? agentOf(o.id) : undefined;
       const [av, name, sub] =
