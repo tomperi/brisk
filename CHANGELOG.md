@@ -8,6 +8,8 @@ releases are published to
 
 ## [Unreleased]
 
+## [0.4.8] - 2026-12-09
+
 ### Added
 
 - **Comments** — emoji in comments. Type `:` and two letters in any comment
@@ -469,7 +471,8 @@ releases are published to
 - `@usebrisk/cli` and `@usebrisk/sdk` published to npm, cut in lockstep by a
   tag-driven release workflow.
 
-[unreleased]: https://github.com/tomperi/brisk/compare/v0.4.7...HEAD
+[unreleased]: https://github.com/tomperi/brisk/compare/v0.4.8...HEAD
+[0.4.8]: https://github.com/tomperi/brisk/compare/v0.4.7...v0.4.8
 [0.4.7]: https://github.com/tomperi/brisk/compare/v0.4.6...v0.4.7
 [0.4.6]: https://github.com/tomperi/brisk/compare/v0.4.5...v0.4.6
 [0.4.5]: https://github.com/tomperi/brisk/compare/v0.4.4...v0.4.5
