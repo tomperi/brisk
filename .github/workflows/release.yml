@@ -76,7 +76,9 @@ jobs:
 
       # CHANGELOG.md is the single source of truth for release notes. Pull the
       # pushed version's section out of it (the ### groups + bullets, without the
-      # `## [x] - date` heading, which the tag already is).
+      # `## [x] - date` heading, which the tag already is). Its pictures use
+      # repo-relative paths, which a release body can't resolve, so point them
+      # at the tagged file.
       - name: Extract release notes
         run: |
           node -e '
@@ -88,7 +90,9 @@ jobs:
             // Stop at the next release, or the link-reference block at the foot.
             let end = lines.findIndex((l, i) => i > start && (l.startsWith("## ") || /^\[[^\]]+\]:\s/.test(l)));
             if (end === -1) end = lines.length;
-            const notes = lines.slice(start + 1, end).join("\n").trim() + "\n";
+            const raw = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/raw/v${version}/`;
+            const notes = lines.slice(start + 1, end).join("\n").trim()
+              .replace(/\]\((worker\/assets\/changelog\/[^)\s]+)\)/g, (_, path) => `](${raw}${path})`) + "\n";
             fs.writeFileSync("RELEASE_NOTES.md", notes);
           ' "${{ steps.v.outputs.version }}"
 

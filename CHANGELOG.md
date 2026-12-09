@@ -8,6 +8,12 @@ releases are published to
 
 ## [Unreleased]
 
+### Added
+
+- **Changelog** — the `/changelog` page shows pictures. An entry adds one as
+  an indented markdown image under its bullet, stored in
+  `worker/assets/changelog/`, and every release since 0.4.0 has them.
+
 ## [0.4.8] - 2026-12-09
 
 ### Added
@@ -16,6 +22,9 @@ releases are published to
   field for a picker that matches names and keywords, Slack-style (`:ny` finds
   🗽, `:ship` 🚀, `:yes` ✅ and 👍); a typed `:name:` turns into its emoji. A
   smile button by the field opens a searchable emoji grid.
+
+  ![Typing :sp in a comment lists the emoji that match: sparkles, speech balloon, rocket, unicorn, seedling](worker/assets/changelog/0.4.8-emoji-autocomplete.png)
+
 - **Comments** — `brisk plugin comments mentions <site>` (or `--site`) lists
   only that site's mentions, and the `mentions` action's `notSite` argument
   every site but one, each under its own 200-row cap. Without either, every
@@ -28,11 +37,16 @@ releases are published to
   the bubble's `@n` badge now cover only the site you are on. Mentions on
   other sites get one line at the end of the tab ("3 unread mentions on other
   sites") that opens the dashboard's mentions list.
+
+  ![The Mentions tab lists the two mentions on this site and ends with "3 unread mentions on other sites"](worker/assets/changelog/0.4.8-mentions-tab.png)
+
 - **Dashboard** — the mentions list shows every unread mention, not only the 8
   newest, then the newest read ones up to 8; **show N more** lists the rest.
 - **Comments** — reactions take any single emoji, not only the eight of the
   quick row; its new **+** opens the emoji grid. `brisk plugin comments react`
   accepts any one emoji too, and still refuses text and several emoji.
+
+  ![The emoji grid, with a search field, opened from the + of a comment's reactions](worker/assets/changelog/0.4.8-emoji-grid.png)
 
 ## [0.4.7] - 2026-12-08
 
@@ -46,6 +60,8 @@ releases are published to
   a label with its ×, or type one (existing labels are offered first).
   Relabeling leaves the site's `updatedAt` alone. A `brisk.json` with
   `"labels"` still sets its own on the next deploy.
+
+  ![The labels editor on a dashboard row: #launch and #marketing with a × to remove each, and a field to type a new label](worker/assets/changelog/0.4.7-relabel.png)
 
 ### Security
 
@@ -68,11 +84,16 @@ releases are published to
   files and uploads answer a `Range` request with the bytes it asked for; the
   whole file used to come back, which left the player's scrubber nowhere to
   jump to.
+
+  ![A product tour video on a site, paused at 0:31 of 0:48 after a jump along the scrubber](worker/assets/changelog/0.4.6-video-seek.png)
+
 - **Reloads** — reloading a site no longer downloads files the browser
   already has. A file that hasn't changed since the last visit is answered with
   a `304` and no body, where every reload used to send it again in full. That
   includes the page itself for signed-in viewers, whose pages carry the plugin
   widgets.
+
+  ![curl gets a 206 with only the asked-for bytes of a video, then a 304 with an empty body for a file it already has](worker/assets/changelog/0.4.6-range-and-304.png)
 
 ## [0.4.5] - 2026-11-29
 
@@ -82,6 +103,8 @@ releases are published to
   and no Publish step, so an agent you tag sees the comment at once. Drafts
   saved by an older version show as one notice in the panel, to publish or
   discard.
+
+  ![A new comment on a table cell, with Cancel and Comment: Comment posts it at once](worker/assets/changelog/0.4.5-post-comment.png)
 
 ### Fixed
 
@@ -111,6 +134,9 @@ releases are published to
   selection is in the URL (`/?labels=marketing,dashboard`) so you can share it,
   and each one is a chip you click to remove. Dropping a folder reads labels
   from its `brisk.json`.
+
+  ![The site list filtered to #marketing: 3 of 11 sites, with the other labels and their counts beside the selected chip](worker/assets/changelog/0.4.4-label-filter.png)
+
 - **`brisk labels`** lists every label in use with its site count, most used
   first (`--json` for agents), from the new `GET /api/labels`. `brisk list`
   shows each site's labels, and the Brisk skill picks labels for new sites,
@@ -132,6 +158,9 @@ releases are published to
 - **Comments** — tag a teammate with `@name` in a comment or reply. Tagged
   people see it in a Mentions list on the dashboard and as a badge in the
   widget; `brisk plugin comments mentions` lists them in the terminal.
+
+  ![Typing @ in a new comment opens a picker with Any agent and every teammate, with initials and email](worker/assets/changelog/0.4.4-mention-picker.png)
+
 - **Comments** — tag a coding agent (`@claude`, `@codex`, `@opencode`,
   `@gemini`, `@cursor`, `@copilot`) and a session of it running the Brisk
   skill follows that thread: it answers every new message, edits and
@@ -139,6 +168,8 @@ releases are published to
   runs it. `@agent` goes to whichever listening session claims it first. The
   widget shows which agents are listening. The new
   `brisk plugin comments listen <site> <agent> [wait]` verb is the loop's one call.
+
+  ![Sam Ortiz asks @claude about a number on the page, and Claude answers in the thread as "Claude via Sam Ortiz"](worker/assets/changelog/0.4.4-agent-reply.png)
 
 ### Changed
 
@@ -174,6 +205,9 @@ releases are published to
   keeps going when one fails, and exits non-zero if any did. Each request times
   out after `--timeout` seconds (default 30). The site comes from `--site`,
   `brisk.json`, or the folder.
+
+  ![brisk db put stores a task read from stdin, then brisk db list shows the site's three tasks](worker/assets/changelog/0.4.3-brisk-db.png)
+
 - **`brisk.db` `set(id, fields)`** and **`PUT /api/db/:collection/:id`** —
   create a doc under an id you choose, or replace all of its fields when it
   exists (`createdAt` stays, `updatedAt` moves). The response is 201 for a new
@@ -217,11 +251,17 @@ releases are published to
   Your unpublished drafts list first under "Your drafts" whatever the filter,
   and the panel's footer copies every comment as Markdown or, when you have
   drafts, copies or publishes them all.
+
+  ![An open thread in the comments panel: a comment with two thumbs-up, a reply, the reply box, and Resolve, Mark unread and Delete](worker/assets/changelog/0.4.3-thread-replies.png)
+
 - **Comments** — select text on the page and a small bar offers Comment or
   React, with no need to enter comment mode first. React posts one of eight
   emoji (👍 ❤️ 😂 🎉 👀 ✅ ❓ 🔥) on the selected words at once: its pin shows
   the emoji, and it is a thread like any other, numbered, unread for others,
   open to replies, resolve and delete.
+
+  ![Words selected on a page, with the react bar above them: eight quick emoji and a + for more](worker/assets/changelog/0.4.3-select-to-react.png)
+
 - **Comments** — react to any comment or reply with the same emoji. Chips
   under the text count each emoji and name who left it; click one to add or
   remove yours. `brisk plugin comments react <site> <id> <emoji>` does the same
@@ -286,6 +326,8 @@ releases are published to
   every comment on the page used to pin itself over whatever you were actually
   looking at. Pins follow the page as it swaps panels, with no reload.
 
+  ![The same tabbed page twice: with Week one open only its pins 1 and 2 show, with Week two open only pins 3 and 4](worker/assets/changelog/0.4.2-pins-follow-tabs.png)
+
 ### Changed
 
 - **Comments** — pins number per author: yours count 1, 2, 3 whatever anyone
@@ -304,6 +346,8 @@ releases are published to
   which one is home would be a guess. Deploying a single file that isn't a page
   links to the file itself and says so, rather than pointing at a root that has
   nothing to serve.
+
+  ![brisk deploy weekly-report.html publishes a one-page site named weekly-report](worker/assets/changelog/0.4.1-single-file-deploy.png)
 
 ### Fixed
 
@@ -344,6 +388,10 @@ releases are published to
   the toolbar for the command menu. Typing in the widget never triggers the
   host page's own shortcuts. Minimize it to a corner bubble (click to reopen);
   `Shift+C` fully hides it.
+
+  ![A launch plan page with numbered pins on a heading, a metric and two table rows, and the comments toolbar in the corner](worker/assets/changelog/0.4.0-comment-pins.png)
+
+  ![brisk plugin comments show prints one thread: its page, where it is pinned, its reactions and the reply](worker/assets/changelog/0.4.0-comments-cli.png)
 
 ### Changed
 
