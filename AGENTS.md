@@ -64,6 +64,11 @@ BRISK_SERVER=http://localhost:8787 node cli/dist/cli.js deploy examples/guestboo
   for `worker/`, `sdk/`, and `cli/` `src/` changes; apply the `no-changelog`
   label to skip pure-internal churn. Releases tag `vX.Y.Z` and `release.yml`
   cuts the notes from there.
+- A changelog bullet can carry a picture: an indented
+  `![alt](worker/assets/changelog/<version>-<slug>.png)` line under it, which
+  `/changelog` shows with the alt text as its caption. PNG only, captured at
+  2x (the page shows it at half its pixel size), light mode, cropped to the
+  feature, demo content only; the build fails on any other path.
 
 ## Product philosophy (it constrains code review too)
 
