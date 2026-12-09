@@ -11,22 +11,27 @@ export const FILTERS: readonly Filter[] = ['unread', 'open', 'resolved', 'delete
 export const REACTIONS = ['👍', '❤️', '😂', '🎉', '👀', '✅', '❓', '🔥'] as const;
 /** One emoji, as `parseEmoji` returns it. */
 export type Emoji = string;
-// Browsers without the regex v flag get a looser single-emoji check.
+/** One emoji, for browsers without the regex v flag. Looser than RGI_Emoji. */
+export const LOOSE_ONE_EMOJI =
+  /^(?:\p{Regional_Indicator}{2}|[#*0-9]\u{FE0F}?\u{20E3}|\p{Extended_Pictographic}\u{FE0F}?\p{Emoji_Modifier}?(?:\u{200D}\p{Extended_Pictographic}\u{FE0F}?\p{Emoji_Modifier}?)*)$/u;
 const ONE_EMOJI: RegExp = (() => {
   try {
     return new RegExp('^\\p{RGI_Emoji}$', 'v');
   } catch {
-    return /^(?:\p{Regional_Indicator}{2}|[#*0-9]\u{FE0F}?\u{20E3}|\p{Extended_Pictographic}\u{FE0F}?\p{Emoji_Modifier}?(?:\u{200D}\p{Extended_Pictographic}\u{FE0F}?\p{Emoji_Modifier}?)*)$/u;
+    return LOOSE_ONE_EMOJI;
   }
 })();
-/** One emoji and nothing else, or null. A text-style one (❤) comes back in its
- *  emoji style (❤️), so both count as the same reaction. */
-export const parseEmoji = (raw: unknown): Emoji | null => {
-  if (typeof raw !== 'string' || !raw || raw.length > 32) return null;
-  if (ONE_EMOJI.test(raw)) return raw;
-  const styled = raw + '\u{FE0F}';
-  return ONE_EMOJI.test(styled) ? styled : null;
-};
+/** A check for one emoji and nothing else, null otherwise. A text-style one (❤)
+ *  comes back in its emoji style (❤️), so both count as the same reaction. */
+export const emojiParser =
+  (one: RegExp) =>
+  (raw: unknown): Emoji | null => {
+    if (typeof raw !== 'string' || !raw || raw.length > 32) return null;
+    if (one.test(raw)) return raw;
+    const styled = raw + '\u{FE0F}';
+    return one.test(styled) ? styled : null;
+  };
+export const parseEmoji = emojiParser(ONE_EMOJI);
 
 export interface Person {
   name: string;

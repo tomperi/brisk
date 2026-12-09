@@ -14,7 +14,12 @@ import {
   pickerHtml,
   quickBarHtml,
 } from '../src/plugins/comments/panel';
-import { parseEmoji, REACTIONS } from '../src/plugins/comments/threads';
+import {
+  emojiParser,
+  LOOSE_ONE_EMOJI,
+  parseEmoji,
+  REACTIONS,
+} from '../src/plugins/comments/threads';
 
 const chars = (q: string, limit?: number) => searchEmoji(q, limit).map((m) => m.char);
 
@@ -120,6 +125,20 @@ describe('parseEmoji', () => {
   it('refuses text, several emoji and anything not a string', () => {
     for (const bad of ['', 'a', 'ok', '1', '👍👍', '👍 ', ' 👍', '👍a', '<b>', 42, null, undefined])
       expect(parseEmoji(bad)).toBeNull();
+  });
+});
+
+describe('the check browsers without the regex v flag use', () => {
+  const loose = emojiParser(LOOSE_ONE_EMOJI);
+
+  it('takes one emoji with skin tones, ZWJ sequences, flags and keycaps', () => {
+    for (const e of ['🦊', '👍🏽', '👩‍💻', '👩🏽‍💻', '🏳️‍🌈', '🇯🇵', '#️⃣', '1️⃣', ...REACTIONS])
+      expect(loose(e)).toBe(e);
+  });
+
+  it('refuses text, several emoji and anything not a string', () => {
+    for (const bad of ['', 'a', 'ok', '1', '#', '👍👍', '🇯🇵🇺', '👍 ', '👍a', '<b>', 42, null])
+      expect(loose(bad)).toBeNull();
   });
 });
 
