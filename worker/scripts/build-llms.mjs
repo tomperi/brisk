@@ -229,7 +229,11 @@ const architecture = absolutizeLinks(
   section(read('README.md'), 'Architecture'),
   `${REPO}/blob/main`,
 );
-const changelog = demote(read('CHANGELOG.md'));
+// Changelog pictures are for the /changelog page; their paths mean nothing here.
+const changelog = demote(read('CHANGELOG.md')).replace(
+  /\n(?:[ \t]*\n)?[ \t]+!\[[^\]]*\]\([^)\s]*\)[ \t]*(?=\n)/g,
+  '',
+);
 
 const out = [header, skill, cheatSheet, docs, host, architecture, changelog]
   .map((part) => part.trim())

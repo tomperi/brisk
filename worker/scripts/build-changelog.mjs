@@ -5,15 +5,19 @@
 //
 // This is a deliberately tiny Keep a Changelog -> HTML renderer for exactly the
 // subset the file uses: `## [version] - date` sections, `### Group` subheadings,
-// `- item` bullets with inline `code`, **bold**, and [text](url). No markdown
-// dependency.
-import { readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+// `- item` bullets with inline `code`, **bold**, and [text](url), and
+// `![alt](worker/assets/changelog/<file>.png)` lines indented under a bullet.
+// No markdown dependency.
+//
+// `node build-changelog.mjs [CHANGELOG.md] [out.html]` (defaults: the repo's).
+import { closeSync, openSync, readFileSync, readSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url)); // worker/scripts
-const SOURCE = join(here, '..', '..', 'CHANGELOG.md'); // repo root
-const OUT = join(here, '..', 'assets', 'changelog.html'); // worker/assets
+const SOURCE = process.argv[2] ?? join(here, '..', '..', 'CHANGELOG.md'); // repo root
+const OUT = process.argv[3] ?? join(here, '..', 'assets', 'changelog.html'); // worker/assets
+const ROOT = dirname(SOURCE); // image paths are relative to CHANGELOG.md, so they render on GitHub too
 
 const escapeHtml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -40,32 +44,72 @@ const inline = (text) =>
     .replace(/`([^`]+)`/g, (_, code) => `<code>${code}</code>`)
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
 
-// CHANGELOG.md -> [{ version, date, groups: [{ name, items }] }]. Everything
-// else (the H1, intro prose, blank lines, link-reference definitions) is
-// ignored — the page renders its own chrome.
+// Images live in worker/assets/changelog/, which the worker serves at
+// /changelog/ behind the same gate as the page. Any other path is a build error
+// rather than a silently dropped or rewritten image.
+const IMAGE_LINE = /^\s+!\[([^\]]*)\]\((.*)\)\s*$/;
+const IMAGE_PATH = /^worker\/assets\/changelog\/([a-z0-9][a-z0-9._-]*\.png)$/;
+
+// Captures are taken at 2x, so the layout size is half the PNG's pixel size.
+function pngSize(path) {
+  const header = Buffer.alloc(24);
+  const fd = openSync(path, 'r');
+  try {
+    readSync(fd, header, 0, 24, 0);
+  } finally {
+    closeSync(fd);
+  }
+  if (header.toString('latin1', 12, 16) !== 'IHDR') throw new Error(`${path} is not a PNG`);
+  return { width: Math.round(header.readUInt32BE(16) / 2), height: Math.round(header.readUInt32BE(20) / 2) };
+}
+
+function image(alt, path, where) {
+  const m = IMAGE_PATH.exec(path);
+  if (!m) throw new Error(`${where}: image ${path} must be worker/assets/changelog/<name>.png`);
+  if (!alt.trim()) throw new Error(`${where}: image ${path} needs alt text`);
+  return { alt: alt.trim(), src: `/changelog/${m[1]}`, ...pngSize(join(ROOT, path)) };
+}
+
+// CHANGELOG.md -> [{ version, date, groups: [{ name, items: [{ text, images }] }] }].
+// An indented image line belongs to the bullet above it, with or without a blank
+// line between. Everything else (the H1, intro prose, blank lines,
+// link-reference definitions) is ignored — the page renders its own chrome.
 function parse(md) {
   const releases = [];
   let release = null;
   let group = null;
   let itemOpen = false; // mid-bullet, so indented wrapped lines fold into it
-  for (const line of md.split('\n')) {
+  let item = null; // the bullet an indented image attaches to
+  for (const [index, line] of md.split('\n').entries()) {
+    const where = `CHANGELOG.md:${index + 1}`;
     let m;
     if ((m = /^##\s+\[([^\]]+)\](?:\s+-\s+(.+))?\s*$/.exec(line))) {
       release = { version: m[1].trim(), date: (m[2] || '').trim(), groups: [] };
       releases.push(release);
-      group = null;
+      group = item = null;
       itemOpen = false;
     } else if ((m = /^###\s+(.+?)\s*$/.exec(line))) {
       group = release ? { name: m[1].trim(), items: [] } : null;
       if (group) release.groups.push(group);
+      item = null;
       itemOpen = false;
     } else if ((m = /^[-*]\s+(.+)$/.exec(line))) {
-      if (group) group.items.push(m[1].trim());
-      itemOpen = Boolean(group);
+      item = group ? { text: m[1].trim(), images: [] } : null;
+      if (item) group.items.push(item);
+      itemOpen = Boolean(item);
+    } else if ((m = IMAGE_LINE.exec(line))) {
+      if (!item) throw new Error(`${where}: an image must sit indented under a bullet`);
+      item.images.push(image(m[1], m[2], where));
+      itemOpen = false;
+    } else if (release && /^\s*!\[/.test(line)) {
+      throw new Error(`${where}: indent the image under its bullet`);
     } else if (itemOpen && /^\s+\S/.test(line)) {
-      group.items[group.items.length - 1] += ' ' + line.trim(); // wrapped bullet
+      item.text += ' ' + line.trim(); // wrapped bullet
     } else {
+      if (item?.images.length && /^\s+\S/.test(line))
+        throw new Error(`${where}: text after an image; put images last in their bullet`);
       itemOpen = false; // blank line, H1, intro prose, link-ref defs
+      if (line.trim()) item = null;
     }
   }
   return releases;
@@ -77,6 +121,12 @@ const slug = (version) =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
 
+const attr = (s) => escapeHtml(s).replace(/"/g, '&quot;');
+
+const figure = (img) =>
+  `<figure><img src="${img.src}" alt="${attr(img.alt)}" loading="lazy" width="${img.width}" height="${img.height}" />` +
+  `<figcaption>${escapeHtml(img.alt)}</figcaption></figure>`;
+
 function renderRelease(release) {
   const id = slug(release.version);
   const date = release.date ? ` <span class="date">${escapeHtml(release.date)}</span>` : '';
@@ -87,7 +137,7 @@ function renderRelease(release) {
         .map(
           (g) =>
             `        <h3>${escapeHtml(g.name)}</h3>\n        <ul>\n` +
-            g.items.map((it) => `          <li>${inline(it)}</li>`).join('\n') +
+            g.items.map((it) => `          <li>${inline(it.text)}${it.images.map(figure).join('')}</li>`).join('\n') +
             `\n        </ul>`,
         )
         .join('\n')
@@ -150,4 +200,5 @@ ${sections}
 
 const releases = parse(readFileSync(SOURCE, 'utf8'));
 writeFileSync(OUT, page(releases));
-console.log(`changelog → worker/assets/changelog.html (${releases.length} releases)`);
+const images = releases.flatMap((r) => r.groups.flatMap((g) => g.items.flatMap((i) => i.images)));
+console.log(`changelog → ${relative(process.cwd(), OUT)} (${releases.length} releases, ${images.length} images)`);

@@ -726,6 +726,35 @@ td code {
   color: var(--ink-dim);
 }
 
+/* A picture under the bullet it illustrates; the img carries its 1x size from
+   the build, so the figure shrinks to it and only scales down. */
+.changelog figure {
+  width: fit-content;
+  max-width: 100%;
+  margin: 0.6rem 0 1.1rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--paper-raised);
+}
+
+.changelog figure img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.changelog figcaption {
+  padding: 0.4rem 0.75rem;
+  border-top: 1px solid var(--line);
+  color: var(--ink-dim);
+  font-size: 0.8rem;
+  line-height: 1.5;
+  /* Wraps to the image's width instead of widening the figure. */
+  width: 0;
+  min-width: 100%;
+}
+
 /* ---- footer ---------------------------------------------------------------------- */
 
 footer {
