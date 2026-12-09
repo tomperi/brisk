@@ -430,19 +430,22 @@ interface MentionRow {
   created_at: string;
 }
 
-/** Comments by others that tag the caller, across every site, newest first. */
-async function mentionsOfMe(ctx: PluginActionCtx): Promise<unknown> {
+/** Comments by others that tag the caller, newest first: on `site` when given,
+ *  else across every site. */
+async function mentionsOfMe(ctx: PluginActionCtx, args: Record<string, string>): Promise<unknown> {
   const me = ctx.user.email.trim().toLowerCase();
+  const site = args.site ?? '';
+  const onSite = site ? ' AND d.site = ?' : '';
   const { results } = await ctx.platform.db
     .prepare(
       `SELECT d.site, d.id, d.data, d.created_at FROM docs d, json_each(d.data, '$.mentions') m
-       WHERE d.collection = ? AND m.value = ? ORDER BY d.created_at DESC LIMIT 200`,
+       WHERE d.collection = ? AND m.value = ?${onSite} ORDER BY d.created_at DESC LIMIT 200`,
     )
-    .bind(COMMENTS, me)
+    .bind(COMMENTS, me, ...(site ? [site] : []))
     .all<MentionRow>();
   const seenRows = await ctx.platform.db
-    .prepare('SELECT site, data FROM docs WHERE collection = ? AND id = ?')
-    .bind(SEEN, seenDocId(me))
+    .prepare(`SELECT site, data FROM docs d WHERE collection = ? AND id = ?${onSite}`)
+    .bind(SEEN, seenDocId(me), ...(site ? [site] : []))
     .all<{ site: string; data: string }>();
   const seen = new Map(
     seenRows.results.map((r) => [
@@ -677,7 +680,8 @@ export const comments: Plugin = {
       handler: history,
     },
     mentions: {
-      summary: 'comments on any site that @mention you, newest first',
+      summary: 'comments that @mention you, newest first: on one site, or on every site',
+      args: [{ name: 'site', help: 'only this site (default: every site)' }],
       render: 'table',
       columns: ['site', 'threadId', 'author', 'unread', 'text'],
       handler: mentionsOfMe,

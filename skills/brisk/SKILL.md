@@ -235,7 +235,7 @@ is unique (`@ana`), else the full email (`@ana@other.co`). Tagged people see it
 in their Mentions list on the dashboard (every site) and in the widget's
 Mentions tab on that site. Tag people in your
 own replies the same way. `brisk plugin comments mentions` lists the comments
-that tag _you_, across all sites.
+that tag _you_, across all sites; add a site name for only that site's.
 
 Coding agents have their own tags: `@claude`, `@codex`, `@opencode`,
 `@gemini`, `@cursor` and `@copilot`, plus `@agent` for whichever agent

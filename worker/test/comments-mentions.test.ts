@@ -13,6 +13,7 @@ import {
   staleIn,
   takeDeepLink,
   unreadMentionCount,
+  withOtherSites,
   type MentionItem,
 } from '../src/plugins/comments/mention-ui';
 import {
@@ -372,6 +373,15 @@ describe('mention inbox', () => {
       unread: 0,
       elsewhere: { total: 1, unread: 1 },
     });
+  });
+
+  it('takes this site from its own list and only the other sites from the all-sites list', () => {
+    const here = [item({ id: 'old' })];
+    const all = [item({ site: 'docs', id: 'c3' }), item({ id: 'c1' })];
+    expect(withOtherSites(here, all, 'guestbook').map((m) => `${m.site}/${m.id}`)).toEqual([
+      'guestbook/old',
+      'docs/c3',
+    ]);
   });
 
   it('ends the tab with a dashboard link for mentions on other sites', () => {

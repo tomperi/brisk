@@ -440,7 +440,7 @@ brisk plugin comments export my-site        # markdown an agent can act on: quot
 brisk plugin comments reply  my-site <id> "fixed — sentence-cased the heading"
 brisk plugin comments resolve my-site <id>
 brisk plugin comments react   my-site <id> ✅   # 👍 ❤️ 😂 🎉 👀 ✅ ❓ 🔥
-brisk plugin comments mentions              # comments on any site that @mention you
+brisk plugin comments mentions [my-site]    # comments that @mention you, on every site or on one
 brisk plugin comments listen  my-site codex 25  # an agent loop: threads waiting for @codex (or @agent)
 brisk plugin comments reply   my-site <id> "done" codex  # answer as that agent
 ```

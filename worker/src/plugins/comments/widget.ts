@@ -25,6 +25,7 @@ import {
   pickOptions,
   staleIn,
   takeDeepLink,
+  withOtherSites,
   type MentionItem,
   type PickOption,
 } from './mention-ui';
@@ -164,7 +165,8 @@ import {
     if (lefts.length) staleTimer = setTimeout(render, Math.min(...lefts) + 50);
   }
 
-  /** null until the first `mentions` fetch lands; the Mentions UI stays hidden till then. */
+  /** This site's mentions plus the other sites' rows; null until the first refresh
+   *  lands, and the Mentions UI stays hidden till then. */
   let mentionItems: MentionItem[] | null = null;
   let mentionsGone = false;
   let mentionsView = recall('view') === 'mentions';
@@ -175,17 +177,21 @@ import {
     if (!me.email || mentionsGone) return;
     mentionsAt = Date.now();
     const epoch = mentionsEpoch;
-    try {
+    const load = async (args: Record<string, string>) => {
       const res = await fetch('/api/plugins/comments/actions/mentions', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ args: {} }),
+        body: JSON.stringify({ args }),
       });
       if (res.status === 404) mentionsGone = true;
       if (!res.ok) throw new Error(`mentions: ${res.status}`);
-      const items = parseMentionItems(((await res.json()) as { result: unknown }).result);
+      return parseMentionItems(((await res.json()) as { result: unknown }).result);
+    };
+    try {
+      // The all-sites list is capped, so this site's own list comes from its own query.
+      const [here, all] = await Promise.all([load({ site: SITE }), load({})]);
       if (epoch !== mentionsEpoch) return void refreshMentions();
-      mentionItems = items;
+      mentionItems = withOtherSites(here, all, SITE);
       render();
     } catch (err) {
       console.warn('[comments] mentions unavailable:', err);

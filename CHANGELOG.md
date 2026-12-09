@@ -15,6 +15,12 @@ releases are published to
   other sites get one line at the end of the tab ("3 unread mentions on other
   sites") that opens the dashboard, which still lists every site.
 
+### Added
+
+- **Comments** — `brisk plugin comments mentions <site>` (the `mentions`
+  action's new `site` argument) lists only that site's mentions, so a site's
+  mentions show even under 200 newer ones elsewhere. Without it, every site.
+
 ## [0.4.7] - 2026-12-08
 
 ### Added

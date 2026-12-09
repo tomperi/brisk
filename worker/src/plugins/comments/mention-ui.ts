@@ -197,6 +197,13 @@ export interface SiteMentions {
   elsewhere: { total: number; unread: number };
 }
 
+/** `site`'s own mentions, then the rows of every other site from the all-sites list. */
+export const withOtherSites = (
+  here: readonly MentionItem[],
+  all: readonly MentionItem[],
+  site: string,
+): MentionItem[] => [...here, ...all.filter((m) => m.site !== site)];
+
 /** The viewer's mentions on `site`, and how many sit on other sites. */
 export function mentionsOn(items: readonly MentionItem[], site: string): SiteMentions {
   const here = items.filter((m) => m.site === site);

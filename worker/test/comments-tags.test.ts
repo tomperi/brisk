@@ -4,7 +4,7 @@ import type { Context } from 'hono';
 import { createApp } from '../src/app';
 import type { AppEnv } from '../src/env';
 import { buildCloudflarePlatform } from '../src/platform/cloudflare/platform';
-import { comments } from '../src/plugins/comments';
+import { comments, COMMENTS } from '../src/plugins/comments';
 import { recordUser, searchUsers } from '../src/users';
 
 const cfMake = (c: Context<AppEnv>) => buildCloudflarePlatform(c.env, c.executionCtx);
@@ -26,7 +26,16 @@ type Doc = Record<string, unknown> & { id: string };
 const run = (email: string, action: string, args: Record<string, string>) =>
   comments.actions![action]!.handler(as(email), args) as Promise<unknown>;
 
-const SITES = ['tagsite', 'inboxa', 'inboxb', 'claudesite', 'claudewait', 'anysite'];
+const SITES = [
+  'tagsite',
+  'inboxa',
+  'inboxb',
+  'inboxold',
+  'inboxbusy',
+  'claudesite',
+  'claudewait',
+  'anysite',
+];
 
 beforeAll(async () => {
   for (const site of SITES) {
@@ -179,6 +188,43 @@ describe('mentions inbox', () => {
     const after = (await run('carol@team.com', 'mentions', {})) as Row[];
     expect(after.find((r) => r.site === 'inboxa')!.unread).toBe(false);
     expect(after.find((r) => r.site === 'inboxb')!.unread).toBe(true);
+
+    const onA = (await run('carol@team.com', 'mentions', { site: 'inboxa' })) as Row[];
+    expect(onA.map((r) => [r.site, r.threadId, r.unread])).toEqual([['inboxa', a.id, false]]);
+  });
+
+  it("lists a site's mentions with site, even under 200 newer ones elsewhere", async () => {
+    const old = (await run('bob@team.com', 'create', {
+      site: 'inboxold',
+      text: '@dana an old one',
+    })) as Doc;
+    const db = platform().db;
+    const later = Date.now() + 60_000;
+    const insert = db.prepare(
+      'INSERT INTO docs (site, collection, id, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+    );
+    await db.batch(
+      Array.from({ length: 200 }, (_, i) => {
+        const at = new Date(later + i * 1000).toISOString();
+        const data = {
+          text: `@dana busy ${i}`,
+          createdByEmail: 'bob@team.com',
+          mentions: ['dana@team.com'],
+        };
+        return insert.bind('inboxbusy', COMMENTS, `busy${i}`, JSON.stringify(data), at, at);
+      }),
+    );
+
+    type Row = { site: string; id: string; unread: boolean };
+    const all = (await run('dana@team.com', 'mentions', {})) as Row[];
+    expect(all).toHaveLength(200);
+    expect(all.every((r) => r.site === 'inboxbusy')).toBe(true);
+
+    const onOld = (await run('dana@team.com', 'mentions', { site: 'inboxold' })) as Row[];
+    expect(onOld.map((r) => [r.site, r.id, r.unread])).toEqual([['inboxold', old.id, true]]);
+    await run('dana@team.com', 'seen', { site: 'inboxold', id: old.id });
+    const read = (await run('dana@team.com', 'mentions', { site: 'inboxold' })) as Row[];
+    expect(read[0]!.unread).toBe(false);
   });
 });
 
