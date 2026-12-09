@@ -8,6 +8,7 @@ import {
   insertEmoji,
   searchEmoji,
 } from '../src/plugins/comments/emoji';
+import { enterPicks, type PickOption } from '../src/plugins/comments/mention-ui';
 import {
   emojiFootHtml,
   emojiGridHtml,
@@ -90,6 +91,26 @@ describe('emojiQuery', () => {
     expect(emojiQuery('https://x', 9)).toBeNull();
     expect(emojiQuery(':tada:', 6)).toBeNull();
     expect(emojiQuery(':ta da', 6)).toBeNull();
+  });
+});
+
+describe('enterPicks', () => {
+  const row = (q: string) => ({ kind: 'emoji', match: searchEmoji(q)[0]! }) as PickOption;
+
+  it('leaves a word that only matches a keyword as text unless the highlight moved', () => {
+    for (const word of ['focus', 'target']) {
+      expect(searchEmoji(word)).not.toEqual([]);
+      expect(enterPicks(row(word), word, false)).toBe(false);
+      expect(enterPicks(row(word), word, true)).toBe(true);
+    }
+  });
+
+  it('inserts on a whole shortcode or alias, and always for a mention', () => {
+    expect(enterPicks(row('tada'), 'tada', false)).toBe(true);
+    expect(enterPicks(row('+1'), '+1', false)).toBe(true);
+    expect(enterPicks(row('tad'), 'tad', false)).toBe(false);
+    expect(enterPicks({ kind: 'agent', id: 'claude' }, 'cl', false)).toBe(true);
+    expect(enterPicks(undefined, 'tada', true)).toBe(false);
   });
 });
 

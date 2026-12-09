@@ -23,6 +23,7 @@ import {
 import { icon } from './icons';
 import {
   composeHint,
+  enterPicks,
   insertMention,
   listeningAgents,
   mentionHref,
@@ -1022,8 +1023,11 @@ import {
   let pick: {
     ta: HTMLTextAreaElement;
     start: number;
+    query: string;
     options: PickOption[];
     index: number;
+    /** The arrows moved the highlight since this query opened. */
+    moved: boolean;
   } | null = null;
 
   function closePicker() {
@@ -1068,9 +1072,16 @@ import {
       ? pickOptions(at.query, found.get(at.query) ?? [], me.email)
       : searchEmoji(q.query).map((match) => ({ kind: 'emoji', match }));
     if (!options.length) return closePicker();
-    const kept = pick?.ta === ta && pick.start === q.start ? pick.index : 0;
+    const same = pick?.ta === ta && pick.start === q.start ? pick : null;
     if (pick && pick.ta !== ta) closePicker();
-    pick = { ta, start: q.start, options, index: Math.min(kept, options.length - 1) };
+    pick = {
+      ta,
+      start: q.start,
+      query: q.query,
+      options,
+      index: Math.min(same?.index ?? 0, options.length - 1),
+      moved: same?.moved ?? false,
+    };
     picker.setAttribute('aria-label', at ? 'Tag someone' : 'Emoji');
     drawPicker();
   }
@@ -1100,9 +1111,16 @@ import {
     const plain = !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       pick.index = (pick.index + (e.key === 'ArrowDown' ? 1 : -1) + n) % n;
+      pick.moved = true;
       drawPicker();
-    } else if ((e.key === 'Enter' || e.key === 'Tab') && plain) choosePick(pick.index);
-    else if (e.key === 'Escape') closePicker();
+    } else if (e.key === 'Tab' && plain) choosePick(pick.index);
+    else if (e.key === 'Enter' && plain) {
+      if (!enterPicks(pick.options[pick.index], pick.query, pick.moved)) {
+        closePicker();
+        return false;
+      }
+      choosePick(pick.index);
+    } else if (e.key === 'Escape') closePicker();
     else return false;
     e.preventDefault();
     e.stopPropagation();

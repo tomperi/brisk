@@ -63,6 +63,11 @@ export const personHandle = (p: Person): string => {
   return isAgentId(h) || h === ANY_AGENT ? p.email.toLowerCase() : h;
 };
 
+/** Whether a plain Enter takes the highlighted row. For an emoji only when the
+ *  highlight was moved or the query is a whole shortcode, so `:focus` stays text. */
+export const enterPicks = (o: PickOption | undefined, query: string, moved: boolean) =>
+  !!o && (o.kind !== 'emoji' || moved || o.match.name === query);
+
 /** Replaces the token at `start`, through the caret and the rest of the word
  *  the caret sits inside, with `inserted`; the caret goes after it. */
 export function replaceToken(
