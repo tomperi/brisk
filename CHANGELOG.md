@@ -19,9 +19,11 @@ releases are published to
 
 ### Added
 
-- **Comments** — `brisk plugin comments mentions <site>` lists only that
-  site's mentions, and the `mentions` action's `notSite` argument every site
-  but one, each under its own 200-row cap. Without either, every site.
+- **Comments** — `brisk plugin comments mentions <site>` (or `--site`) lists
+  only that site's mentions, and the `mentions` action's `notSite` argument
+  every site but one, each under its own 200-row cap. Without either, every
+  site. `--site` now fills the site argument of any `brisk plugin` action,
+  and an action without one refuses it.
 
 ## [0.4.7] - 2026-12-08
 

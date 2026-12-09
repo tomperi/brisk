@@ -689,7 +689,7 @@ interface PluginManifest {
  * ("--help", "-v") pass through as positionals. `--` ends flag parsing early.
  */
 export async function plugin(argv: string[]): Promise<void> {
-  const flags: { server?: string; profile?: string } = {};
+  const flags: { server?: string; profile?: string; site?: string } = {};
   const positionals: string[] = [];
   let help = false;
   for (let i = 0; i < argv.length; i++) {
@@ -708,8 +708,9 @@ export async function plugin(argv: string[]): Promise<void> {
     const [name, inline] = eq >= 0 ? [a.slice(0, eq), a.slice(eq + 1)] : [a, undefined];
     if (name === '--server') flags.server = inline ?? argv[++i];
     else if (name === '--profile') flags.profile = inline ?? argv[++i];
-    else if (name === '--site' || name === '--username') {
-      if (inline === undefined) i++; // global flags irrelevant here
+    else if (name === '--site') flags.site = inline ?? argv[++i];
+    else if (name === '--username') {
+      if (inline === undefined) i++; // global flag irrelevant here
     } else if (name === '-h' || name === '--help') help = true;
     else positionals.push(a);
   }
@@ -745,10 +746,18 @@ export async function plugin(argv: string[]): Promise<void> {
     return;
   }
 
+  // --site fills the action's site arg, and the positionals fill the others.
   const named: Record<string, string> = {};
-  act.args.forEach((spec, i) => {
-    if (rest[i] !== undefined) named[spec.name] = rest[i]!;
-  });
+  if (flags.site !== undefined) {
+    if (!act.args.some((a) => a.name === 'site'))
+      throw new Error(`${action} takes no site; drop --site\n  ${usageLine(id, action, act)}`);
+    named.site = flags.site;
+  }
+  act.args
+    .filter((spec) => !(spec.name in named))
+    .forEach((spec, i) => {
+      if (rest[i] !== undefined) named[spec.name] = rest[i]!;
+    });
   for (const spec of act.args) {
     if (spec.required && !(spec.name in named)) {
       throw new Error(`missing argument: ${spec.name}\n  ${usageLine(id, action, act)}`);
