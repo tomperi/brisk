@@ -5,6 +5,11 @@ import { createApp } from '../src/app';
 import type { AppEnv } from '../src/env';
 import { buildCloudflarePlatform } from '../src/platform/cloudflare/platform';
 import { comments, COMMENTS } from '../src/plugins/comments';
+import {
+  loadSiteMentions,
+  mentionsOn,
+  parseMentionItems,
+} from '../src/plugins/comments/mention-ui';
 import { recordUser, searchUsers } from '../src/users';
 
 const cfMake = (c: Context<AppEnv>) => buildCloudflarePlatform(c.env, c.executionCtx);
@@ -32,6 +37,8 @@ const SITES = [
   'inboxb',
   'inboxold',
   'inboxbusy',
+  'elsefar',
+  'elsenear',
   'claudesite',
   'claudewait',
   'anysite',
@@ -49,6 +56,7 @@ beforeAll(async () => {
     'bob@team.com',
     'carol@team.com',
     'dana@team.com',
+    'erin@team.com',
   ])
     await recordUser(platform().db, { email, name: email.split('@')[0]! });
 });
@@ -225,6 +233,40 @@ describe('mentions inbox', () => {
     await run('dana@team.com', 'seen', { site: 'inboxold', id: old.id });
     const read = (await run('dana@team.com', 'mentions', { site: 'inboxold' })) as Row[];
     expect(read[0]!.unread).toBe(false);
+  });
+
+  it('counts an older mention on another site under 200 newer ones on this site', async () => {
+    const far = (await run('bob@team.com', 'create', {
+      site: 'elsefar',
+      text: '@erin on the other site',
+    })) as Doc;
+    const db = platform().db;
+    const later = Date.now() + 600_000;
+    const insert = db.prepare(
+      'INSERT INTO docs (site, collection, id, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+    );
+    await db.batch(
+      Array.from({ length: 200 }, (_, i) => {
+        const at = new Date(later + i * 1000).toISOString();
+        const data = {
+          text: `@erin ${i}`,
+          createdByEmail: 'bob@team.com',
+          mentions: ['erin@team.com'],
+        };
+        return insert.bind('elsenear', COMMENTS, `near${i}`, JSON.stringify(data), at, at);
+      }),
+    );
+    // What the widget on elsenear loads.
+    const load = async (args: Record<string, string>) =>
+      parseMentionItems(await run('erin@team.com', 'mentions', args));
+    const items = await loadSiteMentions(load, 'elsenear', null);
+    const tab = mentionsOn(items!, 'elsenear');
+    expect(tab.here).toHaveLength(200);
+    expect(tab.elsewhere).toEqual({ total: 1, unread: 1 });
+
+    type Row = { site: string; id: string };
+    const notNear = (await run('erin@team.com', 'mentions', { notSite: 'elsenear' })) as Row[];
+    expect(notNear.map((r) => [r.site, r.id])).toEqual([['elsefar', far.id]]);
   });
 });
 

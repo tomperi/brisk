@@ -19,14 +19,16 @@ import {
   listeningAgents,
   mentionHref,
   mentionQuery,
+  mentionsMissing,
   mentionsOn,
+  mentionsRefresher,
   parseMentionItems,
   personHandle,
   pickOptions,
   staleIn,
   takeDeepLink,
-  withOtherSites,
   type MentionItem,
+  type MentionsLoader,
   type PickOption,
 } from './mention-ui';
 import { followedByAgent, type Person } from './mentions';
@@ -173,29 +175,36 @@ import {
   let mentionsAt = 0;
   /** Bumped when this page marks a mention read, so an older read cannot undo it. */
   let mentionsEpoch = 0;
-  async function refreshMentions() {
-    if (!me.email || mentionsGone) return;
-    mentionsAt = Date.now();
-    const epoch = mentionsEpoch;
-    const load = async (args: Record<string, string>) => {
+  const loadMentions: MentionsLoader = async (args) => {
+    try {
       const res = await fetch('/api/plugins/comments/actions/mentions', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ args }),
       });
-      if (res.status === 404) mentionsGone = true;
-      if (!res.ok) throw new Error(`mentions: ${res.status}`);
-      return parseMentionItems(((await res.json()) as { result: unknown }).result);
-    };
-    try {
-      // The all-sites list is capped, so this site's own list comes from its own query.
-      const [here, all] = await Promise.all([load({ site: SITE }), load({})]);
-      if (epoch !== mentionsEpoch) return void refreshMentions();
-      mentionItems = withOtherSites(here, all, SITE);
-      render();
+      const body = (await res.json().catch(() => null)) as { result?: unknown; error?: unknown };
+      if (res.status === 404 && mentionsMissing(body?.error)) mentionsGone = true;
+      if (!res.ok) throw new Error(`mentions ${JSON.stringify(args)}: ${res.status}`);
+      return parseMentionItems(body?.result);
     } catch (err) {
       console.warn('[comments] mentions unavailable:', err);
+      throw err;
     }
+  };
+  const runMentions = mentionsRefresher({
+    site: SITE,
+    load: loadMentions,
+    current: () => mentionItems,
+    epoch: () => mentionsEpoch,
+    apply: (items) => {
+      mentionItems = items;
+      render();
+    },
+  });
+  async function refreshMentions() {
+    if (!me.email || mentionsGone) return;
+    mentionsAt = Date.now();
+    await runMentions();
   }
   const mentionsMe = (d: StoredDoc) =>
     Array.isArray(d.mentions) &&
@@ -1569,9 +1578,19 @@ import {
     });
   };
 
+  /** null until the site list says; a deployed `home` site takes the apex from the dashboard. */
+  let homeDeployed: boolean | null = null;
+  let homeAsked = false;
   function mentionsTab(items: readonly MentionItem[]): MentionsTab {
     const { here, unread, elsewhere } = mentionsOn(items, SITE);
-    const dashboard = apexHref(topWhere(), location.origin);
+    if (elsewhere.total && !homeAsked) {
+      homeAsked = true;
+      void siteUrl('home').then((url) => {
+        homeDeployed = url !== undefined;
+        render();
+      });
+    }
+    const dashboard = homeDeployed === false ? apexHref(topWhere(), location.origin) : '';
     return { on: mentionsView, unread, items: here, elsewhere: { ...elsewhere, dashboard } };
   }
   function renderPanel() {

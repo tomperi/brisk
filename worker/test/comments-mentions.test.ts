@@ -4,9 +4,12 @@ import {
   composeHint,
   insertMention,
   listeningAgents,
+  loadSiteMentions,
   mentionHref,
   mentionQuery,
+  mentionsMissing,
   mentionsOn,
+  mentionsRefresher,
   parseMentionItems,
   personHandle,
   pickOptions,
@@ -382,6 +385,97 @@ describe('mention inbox', () => {
       'guestbook/old',
       'docs/c3',
     ]);
+  });
+
+  describe('refresh', () => {
+    const here = item({ id: 'h1' });
+    const there = item({ site: 'docs', id: 'd1' });
+    const ok =
+      (rows: Record<string, MentionItem[]>) =>
+      async (args: Record<string, string>): Promise<MentionItem[]> =>
+        rows[JSON.stringify(args)] ?? [];
+
+    it('loads this site and every other site, each with its own query', async () => {
+      const calls: Record<string, string>[] = [];
+      const load = async (args: Record<string, string>) => {
+        calls.push(args);
+        return ok({ '{"site":"guestbook"}': [here], '{"notSite":"guestbook"}': [there] })(args);
+      };
+      const items = await loadSiteMentions(load, 'guestbook', null);
+      expect(calls).toEqual([{ site: 'guestbook' }, { notSite: 'guestbook' }]);
+      expect(items!.map((m) => m.id)).toEqual(['h1', 'd1']);
+    });
+
+    it('keeps the half that loaded when the other fails', async () => {
+      const failing = (bad: string) => async (args: Record<string, string>) => {
+        if (bad in args) throw new Error('500');
+        return args.site ? [here] : [there];
+      };
+      expect(
+        (await loadSiteMentions(failing('notSite'), 'guestbook', null))!.map((m) => m.id),
+      ).toEqual(['h1']);
+      expect(await loadSiteMentions(failing('site'), 'guestbook', null)).toBeNull();
+      const prev = [item({ id: 'h0' }), item({ site: 'blog', id: 'b0' })];
+      expect(
+        (await loadSiteMentions(failing('site'), 'guestbook', prev))!.map((m) => m.id),
+      ).toEqual(['h0', 'd1']);
+      expect(
+        (await loadSiteMentions(failing('notSite'), 'guestbook', prev))!.map((m) => m.id),
+      ).toEqual(['h1', 'b0']);
+    });
+
+    it('turns mentions off only when the action itself is missing', () => {
+      expect(mentionsMissing('no such action')).toBe(true);
+      expect(mentionsMissing('no such plugin')).toBe(true);
+      expect(mentionsMissing('no such site: guestbook')).toBe(false);
+      expect(mentionsMissing(undefined)).toBe(false);
+    });
+
+    it('applies only the newest refresh when an older one lands last', async () => {
+      const gates: ((rows: MentionItem[]) => void)[] = [];
+      const load = (args: Record<string, string>) =>
+        args.site ? new Promise<MentionItem[]>((r) => gates.push(r)) : Promise.resolve([]);
+      const applied: string[][] = [];
+      const refresh = mentionsRefresher({
+        site: 'guestbook',
+        load,
+        current: () => null,
+        epoch: () => 0,
+        apply: (items) => applied.push(items.map((m) => m.id)),
+      });
+      const older = refresh();
+      const newer = refresh();
+      gates[1]!([item({ id: 'new' })]);
+      await newer;
+      gates[0]!([item({ id: 'old' })]);
+      await older;
+      expect(applied).toEqual([['new']]);
+    });
+
+    it('loads again when a mention is marked read while it loads', async () => {
+      let epoch = 0;
+      let calls = 0;
+      const applied: boolean[] = [];
+      const refresh = mentionsRefresher({
+        site: 'guestbook',
+        load: async (args) => {
+          if (args.site && ++calls === 1) epoch++;
+          return args.site ? [item({ unread: calls === 1 })] : [];
+        },
+        current: () => null,
+        epoch: () => epoch,
+        apply: (items) => applied.push(items[0]!.unread),
+      });
+      await refresh();
+      expect(applied).toEqual([false]);
+    });
+  });
+
+  it('shows the other-sites line as plain text when there is no dashboard to link', () => {
+    const html = mentionsHtml([item()], { total: 2, unread: 1, dashboard: '' });
+    expect(html).not.toContain('<a ');
+    expect(html).toContain('class="hidden-unread plain"');
+    expect(text(html)).toMatch(/1 unread mention on other sites$/);
   });
 
   it('ends the tab with a dashboard link for mentions on other sites', () => {

@@ -13,13 +13,13 @@ releases are published to
 - **Comments** — the widget's Mentions tab, its count, the toolbar @ button and
   the bubble's `@n` badge now cover only the site you are on. Mentions on
   other sites get one line at the end of the tab ("3 unread mentions on other
-  sites") that opens the dashboard, which still lists every site.
+  sites") that opens the dashboard's mentions list.
 
 ### Added
 
-- **Comments** — `brisk plugin comments mentions <site>` (the `mentions`
-  action's new `site` argument) lists only that site's mentions, so a site's
-  mentions show even under 200 newer ones elsewhere. Without it, every site.
+- **Comments** — `brisk plugin comments mentions <site>` lists only that
+  site's mentions, and the `mentions` action's `notSite` argument every site
+  but one, each under its own 200-row cap. Without either, every site.
 
 ## [0.4.7] - 2026-12-08
 

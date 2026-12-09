@@ -403,13 +403,16 @@ export const pickerHtml = (options: readonly PickOption[], index: number) =>
     })
     .join('');
 
-/** The line that sends the viewer to the dashboard for their mentions on other sites. */
+/** The line that sends the viewer to the dashboard for their mentions on other sites;
+ *  plain text while there is no dashboard to link to. */
 function elsewhereHtml(e: MentionsTab['elsewhere']): string {
   if (!e?.total) return '';
   const what = e.unread
     ? `${e.unread} unread mention${e.unread === 1 ? '' : 's'} on other sites`
     : 'Mentions on other sites';
-  return `<a class="hidden-unread" href="${escapeHtml(e.dashboard)}" target="_blank" rel="noopener" aria-label="${escapeHtml(what)}, in the Brisk dashboard (new tab)">${e.unread ? '<span class="dot" aria-hidden="true"></span>' : ''}<span>${what}</span>${icon('external')}</a>`;
+  const dot = e.unread ? '<span class="dot" aria-hidden="true"></span>' : '';
+  if (!e.dashboard) return `<div class="hidden-unread plain">${dot}<span>${what}</span></div>`;
+  return `<a class="hidden-unread" href="${escapeHtml(e.dashboard)}" target="_blank" rel="noopener" aria-label="${escapeHtml(what)}, in the Brisk dashboard (new tab)">${dot}<span>${what}</span>${icon('external')}</a>`;
 }
 
 /** The Mentions tab: comments on this site that tag the viewer, then a line for
@@ -437,6 +440,7 @@ export interface MentionsTab {
   /** Unread mentions on this site. */
   unread: number;
   items: readonly MentionItem[] | null;
+  /** `dashboard` is empty when the line has nowhere to link. */
   elsewhere?: { total: number; unread: number; dashboard: string };
 }
 
