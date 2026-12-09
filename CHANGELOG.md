@@ -14,9 +14,20 @@ releases are published to
   field for a picker that matches names and keywords, Slack-style (`:ny` finds
   🗽, `:ship` 🚀, `:yes` ✅ and 👍); a typed `:name:` turns into its emoji. A
   smile button by the field opens a searchable emoji grid.
+- **Comments** — `brisk plugin comments mentions <site>` (or `--site`) lists
+  only that site's mentions, and the `mentions` action's `notSite` argument
+  every site but one, each under its own 200-row cap. Without either, every
+  site. `--site` now fills the site argument of any `brisk plugin` action,
+  and an action without one refuses it.
 
 ### Changed
 
+- **Comments** — the widget's Mentions tab, its count, the toolbar @ button and
+  the bubble's `@n` badge now cover only the site you are on. Mentions on
+  other sites get one line at the end of the tab ("3 unread mentions on other
+  sites") that opens the dashboard's mentions list.
+- **Dashboard** — the mentions list shows every unread mention, not only the 8
+  newest, then the newest read ones up to 8; **show N more** lists the rest.
 - **Comments** — reactions take any single emoji, not only the eight of the
   quick row; its new **+** opens the emoji grid. `brisk plugin comments react`
   accepts any one emoji too, and still refuses text and several emoji.

@@ -434,25 +434,45 @@ export const pickerHtml = (options: readonly PickOption[], index: number) =>
     })
     .join('');
 
-/** The Mentions tab: comments that tag the viewer, on every site. `null` while
- *  the first fetch is in flight. */
-export function mentionsHtml(items: readonly MentionItem[] | null, site: string): string {
+/** The line that sends the viewer to the dashboard for their mentions on other sites;
+ *  plain text while there is no dashboard to link to. */
+function elsewhereHtml(e: MentionsTab['elsewhere']): string {
+  if (!e?.total) return '';
+  const what = e.unread
+    ? `${e.unread} unread mention${e.unread === 1 ? '' : 's'} on other sites`
+    : 'Mentions on other sites';
+  const dot = e.unread ? '<span class="dot" aria-hidden="true"></span>' : '';
+  if (!e.dashboard) return `<div class="hidden-unread plain">${dot}<span>${what}</span></div>`;
+  return `<a class="hidden-unread" href="${escapeHtml(e.dashboard)}" target="_blank" rel="noopener" aria-label="${escapeHtml(what)}, in the Brisk dashboard (new tab)">${dot}<span>${what}</span>${icon('external')}</a>`;
+}
+
+/** The Mentions tab: comments on this site that tag the viewer, then a line for
+ *  the ones on other sites. `items` is `null` while the first fetch is in flight. */
+export function mentionsHtml(
+  items: readonly MentionItem[] | null,
+  elsewhere?: MentionsTab['elsewhere'],
+): string {
   if (!items) return '<div class="empty">Loading mentions…</div>';
+  const more = elsewhereHtml(elsewhere);
   if (!items.length)
-    return `<div class="empty"><div class="ring">${icon('at')}</div><strong>No mentions yet</strong>When a teammate writes @ and your name in a comment, it shows up here.</div>`;
-  return items
-    .map((m) => {
-      const where = m.site === site ? m.page || '/' : `${m.site}${m.page || '/'}`;
-      const label = `${m.unread ? 'Unread. ' : ''}${m.author} on ${where}: ${ellipsis(m.text, 80)}`;
-      return `<article class="th mr${m.unread ? '' : ' read'}" data-act="open-mention" data-v="${escapeHtml(m.threadId)}" data-site="${escapeHtml(m.site)}" tabindex="0" role="button" aria-label="${escapeHtml(label)}"><div class="row">${agentOf(m.email) ? agentAvatar(m.email) : avatar(m.author || m.email, m.email, m.picture)}<span class="nm" title="${escapeHtml(m.email)}">${escapeHtml(m.author || m.email)}</span>${m.site === site ? '' : `<span class="site" title="${escapeHtml(m.site)}">${escapeHtml(m.site)}</span>`}${timeHtml(m.createdAt)}${m.unread ? '<span class="dot push" role="img" aria-label="Unread"></span>' : ''}</div><div class="bd"><p class="tx">${escapeHtml(m.text)}</p><p class="meta">${icon('page')}<span>${escapeHtml(m.page || '/')}</span></p></div></article>`;
-    })
-    .join('');
+    return `<div class="empty"><div class="ring">${icon('at')}</div><strong>No mentions on this site</strong>When a teammate writes @ and your name in a comment here, it shows up in this tab.</div>${more}`;
+  return (
+    items
+      .map((m) => {
+        const label = `${m.unread ? 'Unread. ' : ''}${m.author} on ${m.page || '/'}: ${ellipsis(m.text, 80)}`;
+        return `<article class="th mr${m.unread ? '' : ' read'}" data-act="open-mention" data-v="${escapeHtml(m.threadId)}" data-site="${escapeHtml(m.site)}" tabindex="0" role="button" aria-label="${escapeHtml(label)}"><div class="row">${agentOf(m.email) ? agentAvatar(m.email) : avatar(m.author || m.email, m.email, m.picture)}<span class="nm" title="${escapeHtml(m.email)}">${escapeHtml(m.author || m.email)}</span>${timeHtml(m.createdAt)}${m.unread ? '<span class="dot push" role="img" aria-label="Unread"></span>' : ''}</div><div class="bd"><p class="tx">${escapeHtml(m.text)}</p><p class="meta">${icon('page')}<span>${escapeHtml(m.page || '/')}</span></p></div></article>`;
+      })
+      .join('') + more
+  );
 }
 
 export interface MentionsTab {
   on: boolean;
+  /** Unread mentions on this site. */
   unread: number;
   items: readonly MentionItem[] | null;
+  /** `dashboard` is empty when the line has nowhere to link. */
+  elsewhere?: { total: number; unread: number; dashboard: string };
 }
 
 export function panelHtml(
@@ -496,7 +516,7 @@ export function panelHtml(
 <div class="tabs" role="tablist">${tab('page', 'This page')}${tab('site', 'All pages')}${mentionsTab}</div>
 ${
   m?.on
-    ? `<div class="list">${mentionsHtml(m.items, ctx.site)}</div>`
+    ? `<div class="list">${mentionsHtml(m.items, m.elsewhere)}</div>`
     : `<div class="flt">${chip('unread')}${chip('open')}<button class="stat${statOn ? ' on' : ''}" data-act="status-menu" aria-haspopup="menu">${FILTER_LABEL[archived]} ${view.filterCounts[archived]}${icon('chev')}</button></div>
 <div class="list">${list}${hidden}</div>
 ${footerHtml()}`
