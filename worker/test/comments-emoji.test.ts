@@ -1,0 +1,165 @@
+import { describe, expect, it } from 'vitest';
+import {
+  completeShortcode,
+  EMOJI,
+  emojiNamed,
+  emojiQuery,
+  gridEmoji,
+  insertEmoji,
+  searchEmoji,
+} from '../src/plugins/comments/emoji';
+import {
+  emojiFootHtml,
+  emojiGridHtml,
+  pickerHtml,
+  quickBarHtml,
+} from '../src/plugins/comments/panel';
+import { parseEmoji, REACTIONS } from '../src/plugins/comments/threads';
+
+const chars = (q: string, limit?: number) => searchEmoji(q, limit).map((m) => m.char);
+
+describe('the emoji list', () => {
+  it('holds only single emoji, each name once, and the quick reactions', () => {
+    const names = EMOJI.flatMap((e) => e.names);
+    expect(new Set(names).size).toBe(names.length);
+    expect(names.every((n) => /^[a-z0-9_+-]+$/.test(n))).toBe(true);
+    expect(EMOJI.every((e) => parseEmoji(e.char) === e.char && e.names.length)).toBe(true);
+    expect(REACTIONS.every((r) => EMOJI.some((e) => e.char === r))).toBe(true);
+  });
+
+  it('names an emoji by any of its shortcodes', () => {
+    expect(emojiNamed('thumbsup')).toBe('👍');
+    expect(emojiNamed('+1')).toBe('👍');
+    expect(emojiNamed('TADA')).toBe('🎉');
+    expect(emojiNamed('nope')).toBeNull();
+  });
+});
+
+describe('searchEmoji', () => {
+  it('finds by keyword, like Slack', () => {
+    expect(chars('new')).toContain('🗽');
+    expect(chars('ny')).toContain('🗽');
+    expect(chars('new_york')).toContain('🗽');
+    expect(chars('ship')).toContain('🚀');
+    expect(chars('bug')[0]).toBe('🐛');
+    expect(chars('yes')).toEqual(expect.arrayContaining(['✅', '👍']));
+    expect(chars('happy')).toEqual(expect.arrayContaining(['😀', '😄']));
+  });
+
+  it('says which keyword matched, and nothing when a shortcode did', () => {
+    expect(searchEmoji('new').find((m) => m.char === '🗽')).toEqual({
+      char: '🗽',
+      name: 'statue_of_liberty',
+      keyword: 'new york',
+    });
+    expect(searchEmoji('+1')[0]).toEqual({ char: '👍', name: '+1', keyword: '' });
+  });
+
+  it('ranks an exact name, a name prefix, a word in a name, then keywords', () => {
+    expect(chars('new')[0]).toBe('🆕');
+    const smile = searchEmoji('smile', 20);
+    expect(smile[0]!.name).toBe('smile');
+    const tier = (name: string) => smile.findIndex((m) => m.name === name);
+    expect(tier('sweat_smile')).toBeGreaterThan(tier('smile'));
+    expect(smile.findIndex((m) => m.keyword)).toBeGreaterThan(tier('sweat_smile'));
+    expect(searchEmoji('heart', 50).some((m) => m.name === 'heart_eyes')).toBe(true);
+  });
+
+  it('caps the rows and finds nothing for an empty query', () => {
+    expect(searchEmoji('a')).toHaveLength(8);
+    expect(searchEmoji('a', 3)).toHaveLength(3);
+    expect(searchEmoji('  ')).toEqual([]);
+    expect(searchEmoji('zzzzqx')).toEqual([]);
+  });
+});
+
+describe('emojiQuery', () => {
+  it('opens on a colon and two name characters at the start or after a space', () => {
+    expect(emojiQuery(':ta', 3)).toEqual({ start: 0, query: 'ta' });
+    expect(emojiQuery('ship it :Roc', 12)).toEqual({ start: 8, query: 'roc' });
+    expect(emojiQuery('ok\n:+1', 6)).toEqual({ start: 3, query: '+1' });
+  });
+
+  it('stays closed for one character, mid-word colons, times and finished names', () => {
+    expect(emojiQuery(':t', 2)).toBeNull();
+    expect(emojiQuery('at 10:30', 8)).toBeNull();
+    expect(emojiQuery('https://x', 9)).toBeNull();
+    expect(emojiQuery(':tada:', 6)).toBeNull();
+    expect(emojiQuery(':ta da', 6)).toBeNull();
+  });
+});
+
+describe('insertEmoji', () => {
+  it('puts the emoji in place of the query and the rest of the name, nothing else', () => {
+    expect(insertEmoji('ship :roc', 5, 9, '🚀')).toEqual({ text: 'ship 🚀', caret: 7 });
+    expect(insertEmoji(':rocket now', 0, 3, '🚀')).toEqual({ text: '🚀 now', caret: 2 });
+  });
+});
+
+describe('completeShortcode', () => {
+  it('turns a typed :name: into its emoji', () => {
+    expect(completeShortcode('done :tada:', 11)).toEqual({ text: 'done 🎉', caret: 7 });
+    expect(completeShortcode(':+1: ok', 4)).toEqual({ text: '👍 ok', caret: 2 });
+  });
+
+  it('leaves unknown names and mid-word colons alone', () => {
+    expect(completeShortcode('see :nope:', 10)).toBeNull();
+    expect(completeShortcode('a:tada:', 7)).toBeNull();
+  });
+});
+
+describe('parseEmoji', () => {
+  it('takes any one emoji, with skin tones, ZWJ sequences, flags and keycaps', () => {
+    for (const e of ['🦊', '🙃', '👍🏽', '👩‍💻', '🏳️‍🌈', '🇯🇵', '#️⃣', ...REACTIONS])
+      expect(parseEmoji(e)).toBe(e);
+  });
+
+  it('gives a text-style emoji its emoji style', () => {
+    expect(parseEmoji('❤')).toBe('❤️');
+  });
+
+  it('refuses text, several emoji and anything not a string', () => {
+    for (const bad of ['', 'a', 'ok', '1', '👍👍', '👍 ', ' 👍', '👍a', '<b>', 42, null, undefined])
+      expect(parseEmoji(bad)).toBeNull();
+  });
+});
+
+describe('emoji pickers', () => {
+  it('renders a : picker row with the emoji, its shortcode, and the keyword that matched', () => {
+    const html = pickerHtml(
+      [
+        { kind: 'emoji', match: { char: '🗽', name: 'statue_of_liberty', keyword: 'new york' } },
+        { kind: 'emoji', match: { char: '🆕', name: 'new', keyword: '' } },
+      ],
+      1,
+    );
+    expect(html).toContain(
+      '<span class="ej">🗽</span><b>:statue_of_liberty:</b><small>new york</small>',
+    );
+    expect(html).toContain('id="mp-1" aria-selected="true"');
+    expect(html).not.toContain('<b>:new:</b><small>');
+  });
+
+  it('adds a More button after the eight quick reactions', () => {
+    const row = quickBarHtml('emoji');
+    expect(row.match(/data-act="emoji"/g)).toHaveLength(8);
+    expect(row).toMatch(/data-act="emoji-more"[^>]*aria-label="More emoji"/);
+  });
+
+  it('lays the grid out as the quick row, a hairline, then the rest, or the matches alone', () => {
+    const all = gridEmoji('', REACTIONS);
+    expect(all.quick.map((e) => e.char)).toEqual([...REACTIONS]);
+    expect(all.rest.some((e) => (REACTIONS as readonly string[]).includes(e.char))).toBe(false);
+    expect(all.quick.length + all.rest.length).toBe(EMOJI.length);
+    const html = emojiGridHtml(all.quick, all.rest, 9);
+    expect(html.indexOf('class="esep"')).toBeGreaterThan(html.indexOf('id="eg-7"'));
+    expect(html).toContain('id="eg-9" aria-selected="true"');
+    const found = gridEmoji('new york', REACTIONS);
+    expect(found.quick).toEqual([]);
+    expect(found.rest.map((e) => e.char)).toContain('🗽');
+    expect(emojiGridHtml([], [], 0)).toContain('No emoji found');
+    expect(emojiFootHtml(found.rest.find((e) => e.char === '🗽'))).toContain(
+      '<b>:statue_of_liberty:</b><small>new york</small>',
+    );
+  });
+});

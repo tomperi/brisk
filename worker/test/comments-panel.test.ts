@@ -135,6 +135,19 @@ describe('reactions', () => {
     );
   });
 
+  it('renders a chip for an emoji outside the quick eight the same way', () => {
+    const html = threadHtml(threadOf([...docs, rx('x4', 'bo@example.com', '🦊', 't')]), opts);
+    expect(html).toMatch(
+      /class="rc" data-act="react" data-v="🦊" data-to="t" aria-pressed="false" data-tip="bo"/,
+    );
+    expect(text(html)).toContain('🦊1');
+  });
+
+  it('puts an Add emoji button beside the reply field', () => {
+    const html = threadHtml(threadOf(docs), { ...opts, open: true });
+    expect(html).toMatch(/data-act="emoji-insert"[^>]*aria-label="Add emoji"[^]*class="send"/);
+  });
+
   it('freezes the chips on a deleted thread', () => {
     const html = threadHtml(threadOf([{ ...docs[0]!, deleted: true }, ...docs.slice(1)]), {
       ...opts,
