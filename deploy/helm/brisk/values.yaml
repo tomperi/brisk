@@ -17,6 +17,7 @@ config:
   auth: '' # google | none
   visibility: private # or: public
   deployHistory: '' # set to `on` to retain every published version; empty keeps only the live one
+  snapshots: '' # site pictures; Cloudflare only for now, leave empty here
   allowedEmails: ''
   allowedEmailDomains: ''
   storage: fs # fs | s3

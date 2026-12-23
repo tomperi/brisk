@@ -40,6 +40,9 @@ spec:
             {{- if .Values.config.deployHistory }}
             - { name: DEPLOY_HISTORY, value: {{ .Values.config.deployHistory | quote }} }
             {{- end }}
+            {{- if .Values.config.snapshots }}
+            - { name: SNAPSHOTS, value: {{ .Values.config.snapshots | quote }} }
+            {{- end }}
             - { name: ALLOWED_EMAILS, value: {{ .Values.config.allowedEmails | quote }} }
             - { name: ALLOWED_EMAIL_DOMAINS, value: {{ .Values.config.allowedEmailDomains | quote }} }
             - { name: STORAGE, value: {{ .Values.config.storage | quote }} }

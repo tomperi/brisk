@@ -127,6 +127,7 @@ across many instances. Three places hold the rest:
   | `ALLOWED_EMAIL_DOMAINS` | whole domains admitted through OAuth                          | anyone                |
   | `VISIBILITY`            | `public` for view-only demo mode                              | `private`             |
   | `DEPLOY_HISTORY`        | `on` keeps every published version (history, future rollback) | `off`                 |
+  | `SNAPSHOTS`             | `on` takes a picture of each site ([Snapshots](#snapshots))   | `off`                 |
 
   `keep_vars: true` in `wrangler.jsonc` stops `wrangler deploy` from wiping
   dashboard-set vars. Locally, `wrangler dev` reads them from `.dev.vars` (see
@@ -233,6 +234,26 @@ picks the existing labels that fit a site, using
 [Jev](https://docs.typesafe.ai), or says none does. Each call sends TypeSafe the
 description and the names of the instance's 200 most-used labels — nothing else
 about the sites.
+
+### Snapshots
+
+Set `SNAPSHOTS=on` and every deploy is followed, a few seconds later, by a
+picture of the site, taken with Cloudflare
+[Browser Run](https://developers.cloudflare.com/browser-run/). It is off by
+default because it spends browser time: Workers Free includes 10 minutes a day,
+Workers Paid 10 hours a month. Cloudflare only for now; the Node build refuses
+to start with it on.
+
+- Apply the D1 migrations first (`wrangler d1 migrations apply brisk --remote`).
+- A site can choose its picture: an `og:image` on its home page that names a
+  PNG, JPEG, WebP or GIF in the same deploy (up to 2 MB) is used as is, and
+  costs no browser time.
+- A picture shows the site as it was after its last deploy. Take a new one, or
+  the first one of an older site, with `POST /api/sites/<name>/snapshot`.
+- The browser signs in as a read-only identity: it can load a page and read its
+  data, but every write, AI call and websocket is refused.
+- Browser Run always identifies itself as a bot, so a WAF or bot rule on your
+  zone can end up in the picture. Allow it if your snapshots show a challenge.
 
 ### Demo mode (public, view-only)
 
@@ -528,6 +549,7 @@ brisk.example.com ─────┘    │
 | --------------------------------- | --------------------------------------------------------------------------------------------------------------- |
 | R2 `deploys/<site>/<version>/…`   | site files; one immutable prefix per deploy                                                                     |
 | R2 `uploads/<site>/<id>/<name>`   | `brisk.fs` uploads, immutable URLs                                                                              |
+| R2 `snapshots/<site>/<id>`        | the site's picture, while `SNAPSHOTS=on`                                                                        |
 | D1 `sites`                        | one row per site: live-deploy pointer, size, who deployed last                                                  |
 | D1 `deploys`                      | one row per published version: version number, size, who; pruned to the live version unless `DEPLOY_HISTORY=on` |
 | D1 `docs`                         | the document store: `(site, collection, id) → JSON`                                                             |

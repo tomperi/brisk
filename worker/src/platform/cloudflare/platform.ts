@@ -3,6 +3,7 @@ import type { Database, Platform } from '../types';
 import { cloudflareAssets } from './assets';
 import { cloudflareCache } from './cache';
 import { cloudflareRooms } from './rooms';
+import { cloudflareScreenshot } from './screenshot';
 import { cloudflareStorage } from './storage';
 
 /** Build the per-request Platform from Cloudflare bindings + execution context.
@@ -16,5 +17,6 @@ export function buildCloudflarePlatform(env: Env, ctx: ExecutionContext): Platfo
     assets: cloudflareAssets(env.ASSETS),
     cache: cloudflareCache(),
     waitUntil: (p) => ctx.waitUntil(p),
+    screenshot: env.BROWSER && cloudflareScreenshot(env.BROWSER),
   };
 }

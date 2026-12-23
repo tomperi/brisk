@@ -7,6 +7,7 @@
 # AUTH=google
 # VISIBILITY=public
 # DEPLOY_HISTORY=on                # keep every deploy (version history + rollback); unset = delete previous, bounded storage
+# SNAPSHOTS=on                     # picture of each site after a deploy, for the gallery; wrangler uses a local Chrome
 # BASE_HOST=                       # leave empty for /s/<site>/ URLs locally
 # ALLOWED_EMAILS=                  # exact emails, comma-separated
 # ALLOWED_EMAIL_DOMAINS=           # whole domains, comma-separated

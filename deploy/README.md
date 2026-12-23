@@ -22,6 +22,7 @@ the Node storage/runtime settings. Compose reads them from `deploy/.env` (copy
 | `BASE_HOST`             | _(none)_             | Apex host, e.g. `brisk.example.com`; each site serves at a subdomain of it.               |
 | `VISIBILITY`            | `private`            | `public` opens anonymous view-only (demo mode).                                           |
 | `DEPLOY_HISTORY`        | _(off)_              | `on` retains every published version; unset keeps only the live one (bounded storage).    |
+| `SNAPSHOTS`             | _(off)_              | Site pictures. Cloudflare only for now: `on` stops this build at boot.                    |
 | `SESSION_SECRET`        | _(none)_             | Required when `AUTH=google` (cookie signing). Generate with `openssl rand -hex 32`.       |
 | `GOOGLE_CLIENT_ID`      | _(none)_             | Google OAuth client id (when `AUTH=google`).                                              |
 | `GOOGLE_CLIENT_SECRET`  | _(none)_             | Google OAuth client secret (when `AUTH=google`).                                          |

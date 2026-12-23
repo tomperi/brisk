@@ -26,6 +26,12 @@ function envLines(a: Answers, opts: { forCloudflare?: boolean } = {}): string[] 
   lines.push('# Set to `on` to keep every deploy as a version; unset deletes the');
   lines.push('# superseded one after each publish, keeping storage bounded.');
   lines.push('DEPLOY_HISTORY=');
+  lines.push(
+    opts.forCloudflare
+      ? '# Set to `on` to take a picture of each site after a deploy.'
+      : '# Site pictures are Cloudflare only for now; leave empty.',
+  );
+  lines.push('SNAPSHOTS=');
   if (a.auth === 'google') {
     lines.push('# Fill these in (AUTH=google):');
     lines.push('SESSION_SECRET=');
@@ -142,7 +148,9 @@ config:
   visibility: private
   # 'on' keeps every deploy as a version; '' deletes the superseded one after
   # each publish. Retaining grows the volume without bound — size it to match.
-  deployHistory: ''${allowlistBlock}
+  deployHistory: ''
+  # Site pictures; Cloudflare only for now, leave empty.
+  snapshots: ''${allowlistBlock}
   storage: ${a.storage}${s3Block}
 
 ingress:
@@ -181,6 +189,7 @@ Local dev vars are in \`worker/.dev.vars\` (\`wrangler dev\` reads it from the
 - AUTH = ${a.auth}
 - VISIBILITY = private
 - DEPLOY_HISTORY = (unset → keep only the live deploy; "on" retains every version)
+- SNAPSHOTS = (unset → off; "on" takes a picture of each site after a deploy)
 ${allowlistVar}
 ## Secrets (\`wrangler secret put <NAME>\`)
 ${a.auth === 'google' ? '- wrangler secret put SESSION_SECRET\n- wrangler secret put GOOGLE_CLIENT_ID\n- wrangler secret put GOOGLE_CLIENT_SECRET\n- wrangler secret put DEPLOY_TOKEN   # optional, for CI\n' : '(none required for AUTH=none)\n'}- wrangler secret put ANTHROPIC_API_KEY   # optional, powers brisk.ai

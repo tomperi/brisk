@@ -42,6 +42,7 @@ export const CONFIG_VARS = [
   'AUTH',
   'VISIBILITY',
   'DEPLOY_HISTORY',
+  'SNAPSHOTS',
   'ALLOWED_EMAIL_DOMAINS',
   'ALLOWED_EMAILS',
 ] as const;
