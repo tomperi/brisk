@@ -30,6 +30,6 @@
     "esbuild": "^0.28.1",
     "typescript": "^5.7.0",
     "vitest": "^3.0.0",
-    "wrangler": "^4.107.0"
+    "wrangler": "^4.177.0"
   }
 }

@@ -2,7 +2,7 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "brisk",
   "main": "src/index.cf.ts",
-  "compatibility_date": "2025-09-06",
+  "compatibility_date": "2026-03-24",
 
   // account_id is intentionally not committed — set the CLOUDFLARE_ACCOUNT_ID
   // environment variable (or run `wrangler login` with a single account).
@@ -41,6 +41,9 @@
     }
   ],
 
+  // Takes the gallery's site pictures. Idle, and free, until SNAPSHOTS=on.
+  "browser": { "binding": "BROWSER" },
+
   "r2_buckets": [
     {
       "binding": "BUCKET",
@@ -54,7 +57,7 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SiteRoom"] }],
 
   // Instance config (BASE_HOST, AUTH, ALLOWED_EMAILS, ALLOWED_EMAIL_DOMAINS,
-  // VISIBILITY, DEPLOY_HISTORY) is deliberately NOT here. It's
+  // VISIBILITY, DEPLOY_HISTORY, SNAPSHOTS) is deliberately NOT here. It's
   // deployment-specific, so it lives in the Cloudflare dashboard (Workers &
   // Pages → brisk → Settings → Variables and Secrets), and in `.dev.vars` for
   // local `wrangler dev`. Every var defaults safely in code when unset:
