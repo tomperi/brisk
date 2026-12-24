@@ -251,7 +251,10 @@ to start with it on.
 - A picture shows the site as it was after its last deploy. Take a new one, or
   the first one of an older site, with `POST /api/sites/<name>/snapshot`.
 - The browser signs in as a read-only identity: it can load a page and read its
-  data, but every write, AI call and websocket is refused.
+  data, but every write, AI call and websocket is refused. With
+  `VISIBILITY=public` it sees only what a visitor sees, because visitors see the
+  picture. Turning that on later does not change pictures already taken: retake
+  those that show data.
 - Browser Run always identifies itself as a bot, so a WAF or bot rule on your
   zone can end up in the picture. Allow it if your snapshots show a challenge.
 
