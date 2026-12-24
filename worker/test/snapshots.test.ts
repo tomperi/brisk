@@ -197,6 +197,13 @@ describe('the screenshot browser', () => {
     }
   });
 
+  it('serves the gallery assets to visitors of a public instance', async () => {
+    const on = instance({ ...google, VISIBILITY: 'public' });
+    for (const path of ['/gallery.css', '/gallery.js']) {
+      expect((await on.request(path)).status, path).toBe(200);
+    }
+  });
+
   it('leaves pictures open to visitors of a public instance', async () => {
     const on = instance({ ...google, VISIBILITY: 'public' });
     expect((await on.request('/api/sites/snap-none/snapshot')).status).toBe(404);

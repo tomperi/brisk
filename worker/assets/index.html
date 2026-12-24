@@ -31,6 +31,8 @@
     <link rel="stylesheet" href="/app.css" />
     <script src="/brisk.js" defer></script>
     <script src="/header.js" defer></script>
+    <link rel="stylesheet" href="/gallery.css" />
+    <script src="/gallery.js" defer></script>
     <script src="/app.js" defer></script>
     <script src="/drop.js" defer></script>
   </head>
@@ -44,6 +46,16 @@
           <a href="/changelog">changelog</a>
           <a href="/skill">skill</a>
           <a href="https://github.com/tomperi/brisk">source</a>
+          <button id="keys" hidden>keys</button>
+          <button id="theme" hidden>
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <path class="moon" d="M16.9 12.8A7.5 7.5 0 0 1 7.2 3.1a7.5 7.5 0 1 0 9.7 9.7Z" />
+              <path
+                class="sun"
+                d="M10 1v2m0 14v2M1 10h2m14 0h2M4 4l1 1m10 10 1 1M4 16l1-1M15 5l1-1M14 10a4 4 0 1 0-8 0a4 4 0 1 0 8 0"
+              />
+            </svg>
+          </button>
           <a href="/auth/login" id="signin" hidden>sign in</a>
           <span class="whoami" id="whoami" hidden>
             <span class="presence" id="presence" hidden></span><span id="who"></span>
@@ -144,17 +156,42 @@
       </section>
 
       <section id="sites-section" hidden>
-        <div class="sites-head">
-          <h2 id="site-count"></h2>
-          <div id="label-filter" class="label-filter" hidden></div>
+        <div class="sites-head" id="site-tools">
+          <h2 id="site-count" aria-live="polite"></h2>
           <input
             id="filter"
             type="search"
             placeholder="name or deployer… ( / )"
             autocomplete="off"
           />
+          <div id="view-switch" role="group" aria-label="View" hidden>
+            <button id="list" aria-controls="list-pane">
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M1 3h2m2 0h10M1 8h2m2 0h10M1 13h2m2 0h10" /></svg
+              >list
+            </button>
+            <button id="gallery" aria-controls="gallery-pane">
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M2 2h4v4H2zM10 2h4v4h-4zM2 10h4v4h-4zM10 10h4v4h-4z" /></svg
+              >gallery
+            </button>
+          </div>
+          <div id="facets">
+            <div id="label-filter" class="label-filter" hidden></div>
+            <button id="all-labels" hidden></button>
+            <label id="density" hidden
+              >size
+              <input id="size" type="range" min="1" max="3" value="2" aria-label="Snapshot size" />
+            </label>
+          </div>
         </div>
-        <ul class="site-list" id="site-list"></ul>
+        <div id="results">
+          <div class="pane" id="list-pane"><ul class="site-list" id="site-list"></ul></div>
+          <div class="pane" id="gallery-pane" hidden inert><div id="prints"></div></div>
+          <div class="list-empty" id="no-results" hidden>
+            nothing matches <button>clear filters</button>
+          </div>
+        </div>
         <datalist id="label-options"></datalist>
       </section>
 
@@ -177,5 +214,61 @@
         <a href="https://shopify.engineering/quick">inspired by Shopify's Quick</a>
       </footer>
     </main>
+    <template id="print">
+      <article class="print">
+        <a target="_blank" rel="noopener">
+          <span class="caption"><span class="name"></span><time></time></span>
+        </a>
+        <button class="expand" title="Enlarge snapshot (space)">
+          <svg viewBox="0 0 20 20" aria-hidden="true">
+            <path d="M3 8V3h5m4 0h5v5m0 4v5h-5m-4 0H3v-5" />
+          </svg>
+        </button>
+      </article>
+    </template>
+    <template id="missing">
+      <span class="missing">
+        <svg viewBox="0 0 20 20" aria-hidden="true">
+          <path d="M2 3h16v14H2zM2 14l5-5 3 3 2-2 6 6M13 7h1" />
+        </svg>
+        no snapshot
+      </span>
+    </template>
+    <dialog id="site-dialog" aria-labelledby="dialog-title">
+      <div class="dialog-head">
+        <h2 id="dialog-title"></h2>
+        <div class="stepper">
+          <span id="serial" aria-live="polite"></span>
+          <button id="prev" aria-label="Previous site">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M9 4l-6 6 6 6M3 10h14" /></svg>
+          </button>
+          <button id="next" aria-label="Next site">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M11 4l6 6-6 6M3 10h14" /></svg>
+          </button>
+        </div>
+        <button id="close" aria-label="Close" autofocus>×</button>
+      </div>
+      <div id="shortcuts">
+        <div><kbd>/</kbd>Filter sites</div>
+        <div><kbd>← →</kbd>Previous or next site</div>
+        <div><kbd>↑ ↓</kbd>Move up or down</div>
+        <div><kbd>Space</kbd>Enlarge snapshot</div>
+        <div><kbd>Enter</kbd>Open site</div>
+        <div><kbd>Esc</kbd>Close or clear filter</div>
+      </div>
+      <div id="label-picker">
+        <div id="cloud"></div>
+        <div class="finish"><button>clear filters</button><button id="apply"></button></div>
+      </div>
+      <div id="large">
+        <a id="hero-image" target="_blank" rel="noopener"></a>
+        <div class="detail-line">
+          <a id="detail-name" class="name" target="_blank" rel="noopener"></a>
+          <button class="copy" id="detail-copy" data-copy="">url</button>
+        </div>
+        <div class="facts"></div>
+        <div id="detail-labels"></div>
+      </div>
+    </dialog>
   </body>
 </html>

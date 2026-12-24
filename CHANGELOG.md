@@ -15,6 +15,9 @@ releases are published to
   `og:image` is shown by that instead. Off by default and Cloudflare only for
   now. `POST /api/sites/<name>/snapshot` takes a new one. Apply migration 0007
   before turning it on.
+- **Dashboard** — with snapshots on, switch between the list and a gallery of
+  site pictures. Filter either view, share its address and press Space on a site
+  to enlarge its picture. New pictures appear without a page reload.
 - **Changelog** — the `/changelog` page shows pictures. An entry adds one as
   an indented markdown image under its bullet, stored in
   `worker/assets/changelog/`, and every release since 0.4.0 has them.

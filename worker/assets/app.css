@@ -13,7 +13,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme='light']) {
     --paper: oklch(21% 0.012 75);
     --paper-raised: oklch(26% 0.014 75);
     --ink: oklch(89% 0.012 85);
