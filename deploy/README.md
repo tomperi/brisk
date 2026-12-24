@@ -92,14 +92,20 @@ an external S3 instead by overriding the `S3_*` vars in `.env`.
 deploy. Run a headless Chrome beside Brisk and name its DevTools address in
 `SNAPSHOT_BROWSER`. Brisk stops at boot when snapshots are on without it.
 
-- **Share the network.** Chrome opens the sites at `http://localhost:<PORT>`, so
-  put it in the same pod (the chart's `sidecars`) or network namespace
+- **Share the network.** Chrome opens the sites on `localhost`, so put it in the
+  same pod (the chart's `sidecars`) or network namespace
   (`network_mode: service:brisk` in Compose).
-- **Keep DevTools on 127.0.0.1.** Whoever reaches that port controls the browser:
-  start Chrome with `--headless --remote-debugging-address=127.0.0.1
---remote-debugging-port=9222` and never publish the port.
+- **Keep DevTools private.** Whoever reaches that port controls the browser. Start
+  Chrome with these flags, never publish the port, and never add
+  `--remote-allow-origins=*`, which lets a deployed page drive the browser:
+
+  ```sh
+  --headless --remote-debugging-address=127.0.0.1 --remote-debugging-port=9222
+  ```
+
 - **Limit where it can go.** Deployed pages run in this Chrome, and what they load
-  can end up in a picture. On a cluster, turn on the chart's `networkPolicy`.
+  can end up in a picture. On a cluster, turn on the chart's `networkPolicy`. It
+  does not cover `localhost`: anything else in the pod can be photographed too.
 - Brisk takes one picture at a time, and gives up on a page after 30 seconds. If
   Chrome is down, deploys still work and the old picture stays.
 

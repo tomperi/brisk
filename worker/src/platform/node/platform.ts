@@ -22,8 +22,23 @@ export interface NodeOptions {
 export interface SnapshotBrowser {
   /** Chrome's DevTools address. */
   url: string;
-  /** This server, as that Chrome reaches it. */
-  origin: string;
+  /** A site on this server, as that Chrome reaches it. */
+  siteUrl: (site: string) => string;
+}
+
+/** The Chrome named by SNAPSHOT_BROWSER. It shares this server's network, so it
+ *  opens sites on localhost: no public name, TLS or login in the way. */
+export function browserFromEnv(
+  port: number,
+  env: NodeJS.ProcessEnv = process.env,
+): SnapshotBrowser | undefined {
+  if (!env.SNAPSHOT_BROWSER) return undefined;
+  return {
+    url: env.SNAPSHOT_BROWSER,
+    // A site on its own host may load /style.css, which only works from a host of its own.
+    siteUrl: (site) =>
+      env.BASE_HOST ? `http://${site}.localhost:${port}/` : `http://localhost:${port}/s/${site}/`,
+  };
 }
 
 /** Select the storage backend from env: S3 by default, filesystem when STORAGE=fs. */
@@ -66,7 +81,7 @@ export function makeNodePlatform(opts: NodeOptions): (c: Context<AppEnv>) => Pla
       cache,
       waitUntil,
       screenshot,
-      screenshotOrigin: opts.browser?.origin,
+      screenshotUrl: opts.browser?.siteUrl,
     };
   };
 }

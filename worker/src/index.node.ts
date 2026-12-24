@@ -4,7 +4,7 @@ import { WebSocketServer } from 'ws';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { configFromEnv } from './platform/node/config';
-import { buildNodeApp, storageFromEnv } from './platform/node/platform';
+import { browserFromEnv, buildNodeApp, storageFromEnv } from './platform/node/platform';
 
 const here = dirname(fileURLToPath(import.meta.url));
 // Compiled layout: dist/index.node.js with assets + migrations resolved relative
@@ -13,7 +13,6 @@ const ASSETS_DIR = process.env.ASSETS_DIR ?? join(here, '..', 'assets');
 const MIGRATIONS_DIR = process.env.MIGRATIONS_DIR ?? join(here, '..', 'migrations');
 
 const port = Number(process.env.PORT ?? 8787);
-const browserUrl = process.env.SNAPSHOT_BROWSER;
 
 const { app, rooms } = buildNodeApp({
   config: configFromEnv(),
@@ -21,8 +20,7 @@ const { app, rooms } = buildNodeApp({
   migrationsDir: MIGRATIONS_DIR,
   assetsDir: ASSETS_DIR,
   storage: storageFromEnv(),
-  // Chrome shares this server's network (a sidecar), so it needs no public name or login.
-  browser: browserUrl ? { url: browserUrl, origin: `http://localhost:${port}` } : undefined,
+  browser: browserFromEnv(port),
 });
 
 const wss = new WebSocketServer({ noServer: true });

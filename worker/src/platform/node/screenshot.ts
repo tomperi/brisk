@@ -71,6 +71,10 @@ class DevTools {
     });
   }
 
+  listen(listener: (message: Message) => void): void {
+    this.listeners.add(listener);
+  }
+
   /** Resolves true on the page's lifecycle event, false after `ms`. */
   lifecycle(name: string, sessionId: string, ms: number): Promise<boolean> {
     return new Promise((resolve) => {
@@ -101,29 +105,48 @@ class DevTools {
 async function shoot(
   browserUrl: string,
   url: string,
-  cookie: ScreenshotCookie,
+  cookie: () => Promise<ScreenshotCookie>,
 ): Promise<ArrayBuffer> {
   const browser = await DevTools.connect(browserUrl);
   const deadline = setTimeout(() => browser.close(), TOTAL_MS);
-  let context: unknown;
   try {
-    // Its own context: no cookie or storage outlives the picture.
-    context = (await browser.send('Target.createBrowserContext')).browserContextId;
+    // Chrome drops the context, its tab and its cookies when this connection
+    // ends, which also stops a page that hangs.
+    const { browserContextId } = await browser.send('Target.createBrowserContext', {
+      disposeOnDetach: true,
+    });
     const { targetId } = await browser.send('Target.createTarget', {
       url: 'about:blank',
-      browserContextId: context,
+      browserContextId,
     });
     const session = (await browser.send('Target.attachToTarget', { targetId, flatten: true }))
       .sessionId as string;
     const page = (method: string, params?: Params) => browser.send(method, params, session);
 
+    let status = 0;
+    browser.listen(({ sessionId, method, params }) => {
+      if (sessionId !== session) return;
+      // An alert() would block the page until someone answers it.
+      if (method === 'Page.javascriptDialogOpening') {
+        page('Page.handleJavaScriptDialog', { accept: false }).catch(() => {});
+      }
+      if (
+        method === 'Network.responseReceived' &&
+        params?.type === 'Document' &&
+        params.frameId === targetId
+      ) {
+        status = (params.response as { status: number }).status;
+      }
+    });
+
     await page('Page.enable');
+    await page('Network.enable');
     await page('Emulation.setDeviceMetricsOverride', {
       ...VIEWPORT,
       deviceScaleFactor: 1,
       mobile: false,
     });
-    await page('Network.setCookie', { ...cookie, url, path: '/', httpOnly: true });
+    await page('Network.setCookie', { ...(await cookie()), url, path: '/', httpOnly: true });
     await page('Page.setLifecycleEventsEnabled', { enabled: true });
     // A page that never goes quiet (a poll, an open stream) is shot as it is.
     const quiet = browser.lifecycle('networkAlmostIdle', session, LOAD_MS);
@@ -134,6 +157,7 @@ async function shoot(
       throw new Error(`could not open ${url}: ${String(early.errorText)}`);
     }
     await quiet;
+    if (status >= 400) throw new Error(`${url} answered ${status}`);
 
     const css = JSON.stringify(SHOT_CSS);
     await page('Runtime.evaluate', {
@@ -156,11 +180,6 @@ async function shoot(
     return new Uint8Array(Buffer.from(data as string, 'base64')).buffer;
   } finally {
     clearTimeout(deadline);
-    if (context) {
-      await browser
-        .send('Target.disposeBrowserContext', { browserContextId: context })
-        .catch(() => {});
-    }
     browser.close();
   }
 }

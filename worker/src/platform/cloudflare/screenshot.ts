@@ -7,7 +7,7 @@ export function cloudflareScreenshot(browser: BrowserRun): NonNullable<Platform[
   return async (url, cookie) => {
     const res = await browser.quickAction('screenshot', {
       url,
-      cookies: [{ ...cookie, url, httpOnly: true }],
+      cookies: [{ ...(await cookie()), url, httpOnly: true }],
       viewport: VIEWPORT,
       gotoOptions: { waitUntil: ['load', 'networkidle2'], timeout: 10_000 },
       addStyleTag: [{ content: SHOT_CSS }],

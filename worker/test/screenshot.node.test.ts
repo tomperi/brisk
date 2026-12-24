@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocketServer } from 'ws';
 import { configFromEnv } from '../src/platform/node/config';
+import { browserFromEnv } from '../src/platform/node/platform';
 import { nodeScreenshot } from '../src/platform/node/screenshot';
 
 interface Call {
@@ -18,7 +19,7 @@ afterEach(() => {
 });
 
 /** A stand-in for Chrome's DevTools endpoint that records what it is asked. */
-async function chrome(height: number, navigate: Record<string, unknown> = {}) {
+async function chrome(height: number, navigate: Record<string, unknown> = {}, status = 200) {
   const calls: Call[] = [];
   const answers: Record<string, (call: Call) => unknown> = {
     'Target.createBrowserContext': () => ({ browserContextId: 'ctx' }),
@@ -37,6 +38,14 @@ async function chrome(height: number, navigate: Record<string, unknown> = {}) {
       calls.push(call);
       socket.send(JSON.stringify({ id: call.id, result: answers[call.method]?.(call) ?? {} }));
       if (call.method === 'Page.navigate' && !navigate.errorText) {
+        const response = { type: 'Document', frameId: 'tab', response: { status } };
+        socket.send(
+          JSON.stringify({
+            sessionId: 'page',
+            method: 'Network.responseReceived',
+            params: response,
+          }),
+        );
         socket.send(
           JSON.stringify({
             sessionId: 'page',
@@ -50,7 +59,10 @@ async function chrome(height: number, navigate: Record<string, unknown> = {}) {
   await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as AddressInfo;
   const shoot = nodeScreenshot(`http://127.0.0.1:${port}`);
-  return { shoot: () => shoot('http://localhost:8787/s/a/', { name: 'c', value: 'v' }), calls };
+  return {
+    shoot: () => shoot('http://localhost:8787/s/a/', async () => ({ name: 'c', value: 'v' })),
+    calls,
+  };
 }
 
 describe('the Node screenshot browser', () => {
@@ -60,18 +72,20 @@ describe('the Node screenshot browser', () => {
     const params = (method: string) => calls.find((call) => call.method === method)?.params;
     expect(params('Network.setCookie')).toMatchObject({ name: 'c', path: '/', httpOnly: true });
     expect(params('Page.captureScreenshot')).toMatchObject({ clip: { width: 1440, height: 2040 } });
-    expect(calls.at(-1)?.method).toBe('Target.disposeBrowserContext');
+    expect(params('Target.createBrowserContext')).toEqual({ disposeOnDetach: true });
   });
 
   it('takes one picture at a time', async () => {
     const { shoot, calls } = await chrome(100);
     await Promise.all([shoot(), shoot()]);
-    const order = calls.map((call) => call.method).filter((method) => /Context$/.test(method));
+    const order = calls
+      .map((call) => call.method)
+      .filter((method) => /Context$|Shot$/i.test(method));
     expect(order).toEqual([
       'Target.createBrowserContext',
-      'Target.disposeBrowserContext',
+      'Page.captureScreenshot',
       'Target.createBrowserContext',
-      'Target.disposeBrowserContext',
+      'Page.captureScreenshot',
     ]);
   });
 
@@ -81,8 +95,21 @@ describe('the Node screenshot browser', () => {
     await expect(shoot()).rejects.toThrow('ERR_CONNECTION_REFUSED');
   });
 
+  it('keeps an error page out of the gallery', async () => {
+    const { shoot } = await chrome(100, {}, 404);
+    await expect(shoot()).rejects.toThrow('answered 404');
+  });
+
+  it('opens a site on a host of its own when the instance has subdomains', () => {
+    const url = (env: NodeJS.ProcessEnv) =>
+      browserFromEnv(8787, { SNAPSHOT_BROWSER: 'http://x', ...env })?.siteUrl('a');
+    expect(url({})).toBe('http://localhost:8787/s/a/');
+    expect(url({ BASE_HOST: 'brisk.example.com' })).toBe('http://a.localhost:8787/');
+  });
+
   it('must be named when SNAPSHOTS is on', () => {
     expect(() => configFromEnv({ SNAPSHOTS: 'on' })).toThrow('SNAPSHOT_BROWSER');
+    expect(() => configFromEnv({ SNAPSHOTS: 'on', SNAPSHOT_BROWSER: '127.0.0.1:9222' })).toThrow();
     expect(configFromEnv({ SNAPSHOTS: 'on', SNAPSHOT_BROWSER: 'http://x' }).SNAPSHOTS).toBe('on');
   });
 });

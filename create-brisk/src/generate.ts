@@ -29,9 +29,10 @@ function envLines(a: Answers, opts: { forCloudflare?: boolean } = {}): string[] 
   lines.push(
     opts.forCloudflare
       ? '# Set to `on` to take a picture of each site after a deploy.'
-      : '# Site pictures are Cloudflare only for now; leave empty.',
+      : '# Set to `on` for site pictures. Needs the DevTools address of a headless Chrome.',
   );
   lines.push('SNAPSHOTS=');
+  if (!opts.forCloudflare) lines.push('SNAPSHOT_BROWSER=');
   if (a.auth === 'google') {
     lines.push('# Fill these in (AUTH=google):');
     lines.push('SESSION_SECRET=');
@@ -150,7 +151,8 @@ config:
   # each publish. Retaining grows the volume without bound — size it to match.
   deployHistory: ''
   # 'on' takes site pictures; needs snapshotBrowser and a Chrome in sidecars.
-  snapshots: ''${allowlistBlock}
+  snapshots: ''
+  snapshotBrowser: ''${allowlistBlock}
   storage: ${a.storage}${s3Block}
 
 ingress:

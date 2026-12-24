@@ -8,9 +8,9 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): Env {
   if (auth === 'google' && !env.SESSION_SECRET) {
     throw new Error('AUTH=google requires SESSION_SECRET');
   }
-  if (env.SNAPSHOTS === 'on' && !env.SNAPSHOT_BROWSER) {
+  if (env.SNAPSHOTS === 'on' && !/^https?:\/\/[^/]/.test(env.SNAPSHOT_BROWSER ?? '')) {
     throw new Error(
-      'SNAPSHOTS=on requires SNAPSHOT_BROWSER, the DevTools URL of a headless Chrome',
+      'SNAPSHOTS=on requires SNAPSHOT_BROWSER, the http:// DevTools address of a headless Chrome',
     );
   }
   return {
