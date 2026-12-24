@@ -35,7 +35,8 @@ APIs — never on a runtime. Concrete adapters live under `platform/`:
 - `platform/cloudflare/*` — R2/D1/DO/ASSETS/cache bindings (the default).
 - `platform/node/*` — `node:sqlite` `Database` + migration runner; S3
   (`aws4fetch`) **and** filesystem `Storage`; in-process `Rooms` driving
-  `RoomLogic`; disk `AssetServer`; in-memory `Cache`; `config.ts` (builds the
+  `RoomLogic`; disk `AssetServer`; in-memory `Cache`; `screenshot.ts` (drives
+  the Chrome at `SNAPSHOT_BROWSER` over DevTools); `config.ts` (builds the
   `Env` from `process.env`); `platform.ts` (`buildNodeApp`).
 
 `createApp(makePlatform, wsRoute?)` is the seam between them: the websocket

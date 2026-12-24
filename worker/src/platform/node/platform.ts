@@ -6,6 +6,7 @@ import { createDiskAssets } from './assets';
 import { createMemoryCache } from './cache';
 import { NodeDatabase, openNodeDatabase } from './database';
 import { createNodeRooms, type NodeRooms } from './rooms';
+import { nodeScreenshot } from './screenshot';
 import { createFsStorage } from './storage-fs';
 import { createS3Storage } from './storage-s3';
 
@@ -15,6 +16,29 @@ export interface NodeOptions {
   rooms: NodeRooms;
   assetsDir: string;
   storage: Storage;
+  browser?: SnapshotBrowser;
+}
+
+export interface SnapshotBrowser {
+  /** Chrome's DevTools address. */
+  url: string;
+  /** A site on this server, as that Chrome reaches it. */
+  siteUrl: (site: string) => string;
+}
+
+/** The Chrome named by SNAPSHOT_BROWSER. It shares this server's network, so it
+ *  opens sites on localhost: no public name, TLS or login in the way. */
+export function browserFromEnv(
+  port: number,
+  env: NodeJS.ProcessEnv = process.env,
+): SnapshotBrowser | undefined {
+  if (!env.SNAPSHOT_BROWSER) return undefined;
+  return {
+    url: env.SNAPSHOT_BROWSER,
+    // A site on its own host may load /style.css, which only works from a host of its own.
+    siteUrl: (site) =>
+      env.BASE_HOST ? `http://${site}.localhost:${port}/` : `http://localhost:${port}/s/${site}/`,
+  };
 }
 
 /** Select the storage backend from env: S3 by default, filesystem when STORAGE=fs. */
@@ -43,12 +67,22 @@ export function storageFromEnv(env: NodeJS.ProcessEnv = process.env): Storage {
 export function makeNodePlatform(opts: NodeOptions): (c: Context<AppEnv>) => Platform {
   const assets = createDiskAssets(opts.assetsDir);
   const cache = createMemoryCache();
+  const screenshot = opts.browser && nodeScreenshot(opts.browser.url);
   const waitUntil = (p: Promise<unknown>): void => {
     void p.catch((err) => console.error('[brisk] background task failed:', err));
   };
   return (c) => {
     Object.assign(c.env, opts.config);
-    return { storage: opts.storage, db: opts.db, rooms: opts.rooms, assets, cache, waitUntil };
+    return {
+      storage: opts.storage,
+      db: opts.db,
+      rooms: opts.rooms,
+      assets,
+      cache,
+      waitUntil,
+      screenshot,
+      screenshotUrl: opts.browser?.siteUrl,
+    };
   };
 }
 
@@ -58,6 +92,7 @@ export interface BuildArgs {
   migrationsDir: string;
   assetsDir: string;
   storage: Storage;
+  browser?: SnapshotBrowser;
 }
 
 /** Build the Node Hono app (no server). Returns the app + the rooms object so
@@ -71,6 +106,7 @@ export function buildNodeApp(args: BuildArgs) {
     rooms,
     assetsDir: args.assetsDir,
     storage: args.storage,
+    browser: args.browser,
   });
   const app = createApp(platform, rooms.wsRoute);
   return { app, rooms, db };

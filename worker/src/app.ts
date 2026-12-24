@@ -114,9 +114,9 @@ export function siteUrl(c: { env: Env } & SchemeSource, site: string): string {
 
 const snapshotsOn = (env: Env): boolean => env.SNAPSHOTS === 'on';
 
-const snapshotRequest = async (c: Context<AppEnv>, site: string) => ({
+const snapshotRequest = (c: Context<AppEnv>, site: string) => ({
   url: siteUrl(c, site),
-  cookie: await snapshotCookie(c.env),
+  cookie: () => snapshotCookie(c.env),
   baseHost: c.env.BASE_HOST,
 });
 
@@ -549,7 +549,7 @@ export function createApp(
     const name = c.req.param('name');
     if (!(await getSite(platform, name))) return c.json({ error: 'site not found' }, 404);
     try {
-      await takeSnapshot(platform, name, { ...(await snapshotRequest(c, name)), settleMs: 0 });
+      await takeSnapshot(platform, name, { ...snapshotRequest(c, name), settleMs: 0 });
     } catch (err) {
       return c.json({ error: (err as Error).message }, 502);
     }
@@ -626,7 +626,7 @@ export function createApp(
     );
     if (snapshotsOn(c.env)) {
       c.var.platform.waitUntil(
-        takeSnapshot(c.var.platform, site, await snapshotRequest(c, site)).catch((err: unknown) =>
+        takeSnapshot(c.var.platform, site, snapshotRequest(c, site)).catch((err: unknown) =>
           console.error(`[brisk] no snapshot of ${site} (is migration 0007 applied?):`, err),
         ),
       );

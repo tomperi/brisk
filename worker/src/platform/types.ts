@@ -97,7 +97,7 @@ export interface Cache {
   put(key: string, response: Response): Promise<void>;
 }
 
-// ---- screenshots (Browser Run) ---------------------------------------------
+// ---- screenshots -----------------------------------------------------------
 
 export interface ScreenshotCookie {
   name: string;
@@ -115,6 +115,9 @@ export interface Platform {
   /** Run background work without blocking the response. */
   waitUntil: (p: Promise<unknown>) => void;
   /** Open `url` in a browser that sends `cookie` and return a JPEG of the page.
+   *  The cookie is asked for late: it expires, and pictures may queue.
    *  Absent on a runtime with no browser. */
-  screenshot?: (url: string, cookie: ScreenshotCookie) => Promise<ArrayBuffer>;
+  screenshot?: (url: string, cookie: () => Promise<ScreenshotCookie>) => Promise<ArrayBuffer>;
+  /** A site as that browser reaches it, when not at its public address. */
+  screenshotUrl?: (site: string) => string;
 }
