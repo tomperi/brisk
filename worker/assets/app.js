@@ -18,12 +18,14 @@ function humanBytes(n) {
 }
 
 function wireCopy(button, text) {
+  const label = button.textContent;
+  let reset;
   button.addEventListener('click', async () => {
     await navigator.clipboard.writeText(text ?? button.dataset.copy);
+    clearTimeout(reset);
     button.classList.add('done');
-    const label = button.textContent;
     button.textContent = 'copied';
-    setTimeout(() => {
+    reset = setTimeout(() => {
       button.classList.remove('done');
       button.textContent = label;
     }, 1200);
@@ -38,6 +40,7 @@ document.querySelectorAll('.copy[data-copy]').forEach((b) => wireCopy(b));
 // ---- site list ----------------------------------------------------------------
 
 let sites = [];
+let gallery;
 
 // `owner` is stamped at creation and `updatedBy` is the latest deployer, so a
 // forced overwrite splits them — both count. `owner` is NULL on older sites.
@@ -60,24 +63,36 @@ const selectedFromUrl = () =>
 
 let selected = selectedFromUrl();
 
-function setSelected(next) {
-  selected = next;
+function saveFilters(replace = false) {
   const url = new URL(location.href);
   if (selected.size) url.searchParams.set('labels', [...selected].join(','));
   else url.searchParams.delete('labels');
+  if (gallery) {
+    if (gallery.view === 'gallery') url.searchParams.set('view', 'gallery');
+    else url.searchParams.delete('view');
+    if ($('filter').value) url.searchParams.set('q', $('filter').value);
+    else url.searchParams.delete('q');
+  }
   // Commas read better than %2C in a link people paste around.
-  history.pushState(null, '', url.href.replace(/%2C/gi, ','));
+  history[replace ? 'replaceState' : 'pushState'](null, '', url.href.replace(/%2C/gi, ','));
+}
+
+function setSelected(next, focusLabel) {
+  selected = next;
+  saveFilters();
   render();
+  gallery?.filtered(focusLabel);
 }
 
 const toggleLabel = (label) => {
   const next = new Set(selected);
   if (!next.delete(label)) next.add(label);
-  setSelected(next);
+  setSelected(next, label);
 };
 
 addEventListener('popstate', () => {
   selected = selectedFromUrl();
+  gallery?.readURL();
   render();
 });
 
@@ -86,13 +101,14 @@ function labelButton(label, className) {
   b.type = 'button';
   b.className = className;
   b.textContent = `#${label}`;
+  b.dataset.label = label;
   b.addEventListener('click', () => toggleLabel(label));
   return b;
 }
 
 /** Selected labels as removable chips, then every other label on the visible
  *  rows with how many of them carry it: a click never empties the list. */
-function renderLabelBar(visible) {
+function renderLabelBar(visible, bar = $('label-filter')) {
   const counts = new Map();
   for (const site of visible) {
     for (const label of site.labels ?? []) {
@@ -113,7 +129,6 @@ function renderLabelBar(visible) {
       facet.append(cell('n', String(n)));
       return facet;
     });
-  const bar = $('label-filter');
   bar.replaceChildren(...chips, ...facets);
   bar.hidden = !bar.childElementCount;
 }
@@ -133,7 +148,7 @@ let focusEditButton = null; // the site whose editor just closed: focus goes bac
 
 window.briskWhoami?.then((user) => {
   canEdit = Boolean(user);
-  if (sites.length) render();
+  if (sites.length && (!gallery || canEdit)) render();
 });
 
 function toggleEditing(name) {
@@ -242,10 +257,9 @@ function render() {
   if (editing && !visible.some((s) => s.name === editing)) editing = null;
   renderLabelBar(visible);
   const total = `${sites.length} ${sites.length === 1 ? 'site' : 'sites'}`;
-  $('site-count').textContent =
-    typed || selected.size
-      ? `${visible.length} of ${total}, freshest first`
-      : `${total}, freshest first`;
+  const count = typed || selected.size ? `${visible.length} of ${total}` : total;
+  if (gallery) $('site-count').replaceChildren(count, cell('order', 'freshest first'));
+  else $('site-count').textContent = count + ', freshest first';
   list.replaceChildren(
     ...visible.map((site) => {
       const li = document.createElement('li');
@@ -306,7 +320,8 @@ function render() {
       return li;
     }),
   );
-  if (!visible.length && (typed || selected.size)) {
+  if (gallery) gallery.render(visible);
+  else if (!visible.length && (typed || selected.size)) {
     const li = document.createElement('li');
     li.className = 'list-empty';
     const wanted = [typed && `“${typed}”`, ...[...selected].map((l) => `#${l}`)].filter(Boolean);
@@ -366,7 +381,18 @@ async function loadOnce() {
     showFilter(false);
     return;
   }
+  const anchor = gallery?.capture();
   ({ sites } = fresh);
+  if (sites.length && Object.hasOwn(sites[0], 'snapshot') && typeof createGallery === 'function') {
+    gallery ??= createGallery();
+    gallery.watch();
+  } else if (gallery) {
+    gallery.disable();
+    gallery = null;
+    $('site-list').replaceChildren();
+    $('label-filter').hidden = true;
+    $('sites-section').hidden = true;
+  }
   for (const s of sites) if (saved.has(s.name)) s.labels = saved.get(s.name);
 
   if (!sites.length) {
@@ -382,8 +408,10 @@ async function loadOnce() {
     return;
   }
   $('sites-section').hidden = false;
-  showFilter(sites.length >= 9);
+  $('quickstart').hidden = true;
+  showFilter(Boolean(gallery) || sites.length >= 9);
   render();
+  gallery?.restore(anchor);
 }
 
 /** Hiding the box clears it and repaints. Clearing alone fires no input event,
@@ -396,9 +424,14 @@ function showFilter(on) {
   render();
 }
 
-$('filter').addEventListener('input', () => render());
+$('filter').addEventListener('input', () => {
+  if (gallery) saveFilters(true);
+  render();
+  gallery?.filtered();
+});
 
 document.addEventListener('keydown', (e) => {
+  if (gallery) return gallery.keydown(e);
   const typing = ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName);
   if (e.key === '/' && !$('filter').hidden && !typing) {
     e.preventDefault();

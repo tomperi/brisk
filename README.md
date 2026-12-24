@@ -255,6 +255,14 @@ to start with it on.
 - Browser Run always identifies itself as a bot, so a WAF or bot rule on your
   zone can end up in the picture. Allow it if your snapshots show a challenge.
 
+With snapshots on and at least one site, the dashboard offers **list** (the
+default) and **gallery**. Share a filtered gallery with a link like `/?view=gallery&labels=launch&q=report`.
+Use the size slider to fit more pictures on screen. On a focused site, press
+Space to enlarge the picture, ← or → to browse and Enter to open the site.
+For about 35 seconds after a deploy, the gallery checks for a new picture and
+shows the previous one if available. A failed capture leaves the old picture
+or a “no snapshot” space.
+
 ### Demo mode (public, view-only)
 
 Want strangers to be able to _see_ your instance without being able to touch
@@ -264,6 +272,8 @@ it? Set `VISIBILITY=public` alongside `AUTH=google` ([Configuration](#configurat
   deployed site. Their static requests are edge-cached (`max-age=300`), so a
   busy demo costs ~zero R2/D1 operations — at the price of deploys taking up
   to 5 minutes to reach signed-out eyes.
+- Visitors can also read the dashboard’s site list and the snapshots it names.
+  A new picture reaches them up to 5 minutes late, like a new deploy.
 - **Everything else is a 401 for visitors**: the database (reads included —
   the API has no rate limiting, so don't give the internet a free query
   button), AI, uploads, websockets, deploys, site deletion, and CLI token

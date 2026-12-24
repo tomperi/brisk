@@ -90,6 +90,11 @@ is a later opt-in.
   segment there too.
 - **`home` is just a site.** The dashboard in `assets/` serves only while no
   deployed site named `home` exists. Don't special-case it beyond that.
+- **The dashboard list is the default.** `assets/app.js` owns sites, filters
+  and label edits. Only start `assets/gallery.js` when the list includes the
+  `snapshot` field (null means no picture). Both panes need the same filtered
+  order for the switch to match rows to pictures. Refresh only the snapshot
+  fields for the same deploy. Failed captures can stay stale indefinitely.
 - **An injected page's etag is derived, not measured.** `injectWidgets`
   (`plugins/inject.ts`) tags a page with the stored file's etag plus a digest of
   the script tags it adds; that tag is what lets a member's reload be a 304.
@@ -104,7 +109,8 @@ is a later opt-in.
   uses the plugin equally through its actions.
 - **The visitor gate is one function.** On `VISIBILITY=public` instances,
   `visitorAllowed` in `auth.ts` decides what anonymous users may touch
-  (static views + `GET /api/sites`, nothing else). New routes under `/api/`,
+  (static views, `GET /api/sites` and GETs of the snapshots it names).
+  New routes under `/api/`,
   `/files/`, or `/auth/` are visitor-blocked by default — any other GET
   becomes publicly viewable, so check that function when adding routes.
   Visitor static responses are edge-cached (`serveSiteFor` in `app.ts`);
