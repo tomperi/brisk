@@ -125,9 +125,9 @@ change them there too, or its next deploy sets the old ones again. A deploy
 with `--labels a,b` also relabels (the flag wins over `brisk.json`). Dropping a
 folder on the dashboard reads the same `brisk.json` labels.
 
-To find sites by label, `brisk list` shows each site's `#labels`, and the
-dashboard link `/?labels=dashboard,security` lists only the sites that have all
-of those labels — share it when the user asks for "all our security dashboards".
+To find sites by label, `brisk list --labels dashboard,security` lists the sites
+that have all of those labels, and the dashboard link `/?labels=dashboard,security` shows
+the same — share it when the user asks for "all our security dashboards".
 
 ### 5. Ship
 
@@ -148,7 +148,8 @@ Never report "done" without seeing it live.
 ### 7. Remix and inspect existing sites
 
 ```sh
-brisk list             # everything deployed on the instance, with each site's #labels
+brisk list             # sites with their #labels, newest first, 100 to a page (--page 2)
+brisk list <search>    # by name, deployer or label, over every site; --json has the counts
 brisk labels           # labels in use, most used first, with site counts
 brisk labels suggest "<what the site is>"  # existing labels that fit, if the instance has suggestions
 brisk labels add <site> a,b   # relabel without a deploy (also: set, remove)

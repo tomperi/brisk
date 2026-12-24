@@ -11,7 +11,9 @@ ${bold('Usage')}
   brisk init [name]            scaffold a new site folder
   brisk deploy [dir|file]      upload a folder (or one html file), get a URL
   brisk dev [dir|file]         deploy on every file change
-  brisk list                   all sites on the instance, with their #labels
+  brisk list [search]          sites, newest deploy first, 100 to a page; search matches the
+                               name, the deployer or a label. --labels <a,b> keeps sites with
+                               all of them; --page <n>, --limit <n> (max 100), --json
   brisk labels                 labels in use and how many sites have each; --json
   brisk labels suggest <text>  existing labels that fit a site described in <text>
   brisk labels set <site> <a,b>     replace a site's labels without a deploy ("" clears)
@@ -76,6 +78,7 @@ async function main(): Promise<void> {
     '--file',
     '--jsonl',
     '--limit',
+    '--page',
     '--sort',
     '--timeout',
   ]);
@@ -113,11 +116,12 @@ async function main(): Promise<void> {
       yes: { type: 'boolean', short: 'y' },
       help: { type: 'boolean', short: 'h' },
       version: { type: 'boolean', short: 'v' },
-      // `brisk db` only. Ids and collections never start with a dash and doc
+      // `brisk db`; some are shared with list and labels. Ids and collections never start with a dash and doc
       // JSON arrives by file or stdin, so db needs no interception like plugin.
       file: { type: 'string' },
       jsonl: { type: 'string' },
       limit: { type: 'string' },
+      page: { type: 'string' }, // `brisk list`
       sort: { type: 'string' },
       json: { type: 'boolean' },
       timeout: { type: 'string' },
@@ -154,7 +158,11 @@ async function main(): Promise<void> {
       return commands.dev(args[0], flags);
     case 'list':
     case 'ls':
-      return commands.list(flags);
+      return commands.list(args.join(' '), flags, {
+        page: values.page,
+        limit: values.limit,
+        json: Boolean(values.json),
+      });
     case 'labels':
       if (args[0] === 'suggest') {
         if (!args[1]) throw new Error('usage: brisk labels suggest "<what the site is>"');
