@@ -116,8 +116,9 @@ async function main(): Promise<void> {
       yes: { type: 'boolean', short: 'y' },
       help: { type: 'boolean', short: 'h' },
       version: { type: 'boolean', short: 'v' },
-      // `brisk db`; some are shared with list and labels. Ids and collections never start with a dash and doc
-      // JSON arrives by file or stdin, so db needs no interception like plugin.
+      // `brisk db`; list and labels share some. Ids and collections never start
+      // with a dash and doc JSON arrives by file or stdin, so db needs no
+      // interception like plugin.
       file: { type: 'string' },
       jsonl: { type: 'string' },
       limit: { type: 'string' },
