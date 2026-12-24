@@ -166,6 +166,17 @@ describe('the screenshot browser', () => {
     });
   }
 
+  it('sees only what a visitor sees on a public instance', async () => {
+    const on = instance({ ...google, VISIBILITY: 'public' });
+    const { name, value } = await snapshotCookie(on.env);
+    const as = async (path: string) =>
+      (await on.request(path, { headers: { cookie: `${name}=${value}` } })).status;
+    expect(await as('/docs')).toBe(200);
+    for (const path of ['/api/db/notes', '/api/users', '/api/me', '/files/snap-bot/a.png']) {
+      expect(await as(path), path).toBe(401);
+    }
+  });
+
   it('sees the site without the plugin widgets', async () => {
     const on = instance();
     await on.deploy('snap-widget');
