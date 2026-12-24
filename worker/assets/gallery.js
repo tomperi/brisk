@@ -721,7 +721,9 @@ function createGallery() {
       }
       if (key === 'ArrowDown' || key === 'Enter') {
         e.preventDefault();
-        links()[0]?.focus();
+        searchNow().then((shown) => {
+          if (shown && document.activeElement === filter) links()[0]?.focus();
+        });
       }
       return;
     }

@@ -122,7 +122,7 @@ addEventListener('popstate', () => {
   readFilters();
   gallery?.readURL();
   render();
-  if (listQuery() !== listing.query) load();
+  if (loading || listQuery() !== listing.query) load();
 });
 
 function labelButton(label, className) {
@@ -477,6 +477,16 @@ $('filter').addEventListener('input', () => {
     gallery?.filtered(undefined, true);
   }, 150);
 });
+
+/** Fetch a typed search without the typing delay. False when its results are not on screen. */
+async function searchNow() {
+  clearTimeout(typing);
+  if (loading || listQuery() !== listing.query) {
+    await load();
+    gallery?.filtered(undefined, true);
+  }
+  return listQuery() === listing.query;
+}
 
 document.addEventListener('keydown', (e) => {
   if (gallery) return gallery.keydown(e);

@@ -95,8 +95,8 @@ is a later opt-in.
   counts and labels, and `GET /api/sites/<name>` to ask about one site. The CLI
   and older clients call `GET /api/sites` without `limit` and get every site.
 - **The dashboard list is the default.** `assets/app.js` owns sites, filters
-  and label edits. Only start `assets/gallery.js` when the list includes the
-  `snapshot` field (null means no picture). Both panes need the same filtered
+  and label edits. Only start `assets/gallery.js` when the response's
+  `snapshots` is true. A site's `snapshot` is null when it has no picture. Both panes need the same filtered
   order for the switch to match rows to pictures. Refresh only the snapshot
   fields for the same deploy. Failed captures can stay stale indefinitely.
 - **An injected page's etag is derived, not measured.** `injectWidgets`
