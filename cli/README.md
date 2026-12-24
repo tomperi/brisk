@@ -9,7 +9,8 @@ brisk login            # authenticate
 brisk init my-site     # scaffold a site
 brisk deploy my-site   # deploy a folder → get a URL
 brisk dev              # run locally
-brisk list             # your sites
+brisk list             # sites on the instance, 100 to a page (--page 2)
+brisk list ana         # search by name, deployer or label (also: --labels a,b)
 brisk labels           # labels in use, with site counts
 brisk labels suggest "<text>"  # existing labels that fit a site
 brisk labels add <site> a,b  # relabel without a deploy (also: set, remove)

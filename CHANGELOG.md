@@ -22,6 +22,9 @@ releases are published to
   cover every site, not only the page on screen. The address keeps the search and
   the page. `GET /api/sites` takes `limit`, `page`, `q` and `labels`; without
   `limit` it still lists every site.
+- **CLI** — `brisk list <search>` finds sites by name, deployer or label, and
+  `--labels a,b` keeps those with all of the labels. `brisk list` now prints 100
+  sites and how to get the next page (`--page`, `--limit`); `--json` for scripts.
 - **Changelog** — the `/changelog` page shows pictures. An entry adds one as
   an indented markdown image under its bullet, stored in
   `worker/assets/changelog/`, and every release since 0.4.0 has them.

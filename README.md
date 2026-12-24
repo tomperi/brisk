@@ -384,7 +384,8 @@ brisk init [name]               # scaffold a folder (brisk.json, index.html, AGE
 brisk deploy [dir|file]         # upload a folder — or one html file — and get a URL
                                 #   --labels a,b tags it on the dashboard (or "labels" in brisk.json)
 brisk dev [dir|file]            # redeploy on every save
-brisk list                      # everything on the instance
+brisk list [search]             # sites, 100 to a page (--page 2); search by name, deployer or label
+                                #   --labels a,b keeps sites with all of them; --json for scripts
 brisk labels                    # labels in use, most used first; --json
 brisk labels add <site> a,b     # relabel without a deploy (also: set, remove)
 brisk open [site]               # open in the browser

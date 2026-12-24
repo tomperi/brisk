@@ -95,7 +95,8 @@ brisk login this-host  # sign in once, stores a profile (like AWS profiles)
 brisk init my-site     # scaffold (optional — any folder works)
 brisk deploy my-site   # → https://my-site.your-host/
 brisk dev my-site      # redeploy on every save
-brisk list             # everything on this instance
+brisk list             # sites on this instance, 100 to a page (--page 2)
+brisk list ana         # search by name, deployer or label
 brisk labels           # labels in use, most used first
 brisk labels suggest "a CVE dashboard for security"  # existing labels that fit
 brisk labels add my-site security  # relabel without a deploy

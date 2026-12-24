@@ -430,7 +430,7 @@ export function createApp(
 
   // The one /api/ route visitors may hit (the dashboard's list). Cache it for
   // them too — uncached it's a full-table D1 read on every anonymous request.
-  // With `limit` it answers one page of a search; without, every site (the CLI).
+  // With `limit` it answers one page of a search; without, every site (older CLIs, the comments widget).
   app.get('/api/sites', async (c) => {
     const everySite = async () =>
       (await visitorCached(

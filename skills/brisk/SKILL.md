@@ -125,9 +125,10 @@ change them there too, or its next deploy sets the old ones again. A deploy
 with `--labels a,b` also relabels (the flag wins over `brisk.json`). Dropping a
 folder on the dashboard reads the same `brisk.json` labels.
 
-To find sites by label, `brisk list` shows each site's `#labels`, and the
-dashboard link `/?labels=dashboard,security` lists only the sites that have all
-of those labels — share it when the user asks for "all our security dashboards".
+To find sites by label, `brisk list --labels dashboard,security` lists the sites
+that have all of those labels, and the dashboard link
+`/?labels=dashboard,security` shows the same — share it when the user asks for
+"all our security dashboards".
 
 ### 5. Ship
 
@@ -145,15 +146,30 @@ brisk open     # open the deployed URL
 Load the URL and confirm the page renders and a `brisk.*` call actually works.
 Never report "done" without seeing it live.
 
-### 7. Remix and inspect existing sites
+### 7. Find, remix and inspect existing sites
 
 ```sh
-brisk list             # everything deployed on the instance, with each site's #labels
+brisk list             # sites with their #labels, newest deploy first, 100 to a page
+brisk list <search>    # sites whose name, deployer or label contains the text
+brisk list <search> --labels a,b --page 2 --json   # the options combine
 brisk labels           # labels in use, most used first, with site counts
 brisk labels suggest "<what the site is>"  # existing labels that fit, if the instance has suggestions
 brisk labels add <site> a,b   # relabel without a deploy (also: set, remove)
 brisk pull <site> dir  # download a site's source to remix it
 ```
+
+**Search, don't scroll.** `brisk list` prints one page, so a site that is missing
+from it can still exist. For "Ana's sites" or "the CVE tracker", run
+`brisk list ana` or `brisk list cve`: the server searches every site. The search
+is one piece of text, not separate words, and it does not look inside pages.
+When there are more pages, a last line on stderr gives the counts and the command
+for the next one.
+For a script, use `--json`: `{ sites, page, pages, matching, total, … }`, and
+repeat with `--page` until `page` equals `pages` (`--limit` is 100 at most).
+The dashboard link `/?q=cve` shows the same search. If the CLI says the instance
+cannot search yet, run plain `brisk list`, which prints every site there. If a
+search prints sites that do not match it, the CLI is too old and ignored the
+search: update it (step 1), or filter that full list yourself.
 
 To read or write a site's `brisk.db` from a script or a job (no browser), use
 `brisk db`. It talks to the site named by `--site` (else `brisk.json` or the

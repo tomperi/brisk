@@ -391,11 +391,57 @@ export async function dev(dirArg: string | undefined, flags: Flags): Promise<voi
   await new Promise(() => {}); // run until interrupted
 }
 
-export async function list(flags: Flags): Promise<void> {
+interface SitePage {
+  sites: SiteInfo[];
+  page: number;
+  pages: number;
+  limit: number;
+  matching: number;
+}
+
+const quoted = (arg: string): string =>
+  /^[\w.,:/@-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, `'\\''`)}'`;
+
+/** One page of sites. The server searches, so a match on any page is found. */
+export async function list(
+  search: string,
+  flags: Flags,
+  opts: { page?: string; limit?: string; json: boolean },
+): Promise<void> {
+  const count = (name: string, raw: string | undefined, max = Infinity): string | undefined => {
+    if (raw === undefined) return undefined;
+    if (/^[1-9]\d*$/.test(raw) && Number(raw) <= max) return raw;
+    const range = max < Infinity ? `from 1 to ${max}` : 'from 1 up';
+    throw new Error(`--${name} must be a whole number ${range}`);
+  };
+  const limit = count('limit', opts.limit, 100);
+  const params = new URLSearchParams({
+    limit: limit ?? '100',
+    page: count('page', opts.page) ?? '1',
+  });
+  if (search.trim()) params.set('q', search.trim());
+  if (flags.labels) params.set('labels', flags.labels);
+
   const conn = resolveConnection(flags, process.cwd());
-  const { sites } = await api<{ sites: SiteInfo[] }>(conn, '/api/sites');
+  const found = await api<{ sites: SiteInfo[] } & Partial<SitePage>>(conn, `/api/sites?${params}`);
+  const filtered = params.has('q') || params.has('labels');
+  // An instance from before paged lists ignores the query and sends every site.
+  if (found.matching === undefined && (filtered || opts.page || limit)) {
+    throw new Error(
+      'this instance cannot search or page sites yet; update it, or run plain "brisk list"',
+    );
+  }
+  if (opts.json) {
+    console.log(JSON.stringify(found, null, 2));
+    return;
+  }
+  const { sites } = found;
   if (!sites.length) {
-    console.log(`No sites yet. ${dim('Try: brisk init my-site && brisk deploy my-site')}`);
+    console.log(
+      filtered
+        ? 'No sites match.'
+        : `No sites yet. ${dim('Try: brisk init my-site && brisk deploy my-site')}`,
+    );
     return;
   }
   const width = Math.max(...sites.map((s) => s.name.length)) + 2;
@@ -406,6 +452,25 @@ export async function list(flags: Flags): Promise<void> {
       )}  ${s.updatedBy ? dim(s.updatedBy) : ''}${s.labels?.length ? `  ${cyan(s.labels.map((l) => `#${l}`).join(' '))}` : ''}`,
     );
   }
+
+  const { page = 1, pages = 1, matching = 0, limit: size = 100 } = found;
+  if (pages < 2) return;
+  const first = (page - 1) * size + 1;
+  const next = [
+    'brisk list',
+    ...(search.trim() ? [quoted(search.trim())] : []),
+    ...(flags.labels ? [`--labels ${quoted(flags.labels)}`] : []),
+    ...(limit ? [`--limit ${limit}`] : []),
+    ...(flags.server ? [`--server ${quoted(flags.server)}`] : []),
+    ...(flags.profile ? [`--profile ${quoted(flags.profile)}`] : []),
+    `--page ${page + 1}`,
+  ].join(' ');
+  // On stderr, so a piped list holds only sites and still says there are more.
+  console.error(
+    dim(
+      `${first}–${first + sites.length - 1} of ${matching}${page < pages ? ` · next: ${next}` : ''}`,
+    ),
+  );
 }
 
 /** Changes a site's labels without a deploy; the server normalizes and checks them. */
