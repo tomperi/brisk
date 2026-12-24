@@ -97,7 +97,7 @@ export interface Cache {
   put(key: string, response: Response): Promise<void>;
 }
 
-// ---- screenshots (Browser Run) ---------------------------------------------
+// ---- screenshots -----------------------------------------------------------
 
 export interface ScreenshotCookie {
   name: string;
@@ -117,4 +117,6 @@ export interface Platform {
   /** Open `url` in a browser that sends `cookie` and return a JPEG of the page.
    *  Absent on a runtime with no browser. */
   screenshot?: (url: string, cookie: ScreenshotCookie) => Promise<ArrayBuffer>;
+  /** Where that browser reaches this server, when not at its public address. */
+  screenshotOrigin?: string;
 }

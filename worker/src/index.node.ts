@@ -12,16 +12,20 @@ const here = dirname(fileURLToPath(import.meta.url));
 const ASSETS_DIR = process.env.ASSETS_DIR ?? join(here, '..', 'assets');
 const MIGRATIONS_DIR = process.env.MIGRATIONS_DIR ?? join(here, '..', 'migrations');
 
+const port = Number(process.env.PORT ?? 8787);
+const browserUrl = process.env.SNAPSHOT_BROWSER;
+
 const { app, rooms } = buildNodeApp({
   config: configFromEnv(),
   dbPath: process.env.SQLITE_PATH ?? '/data/brisk.sqlite',
   migrationsDir: MIGRATIONS_DIR,
   assetsDir: ASSETS_DIR,
   storage: storageFromEnv(),
+  // Chrome shares this server's network (a sidecar), so it needs no public name or login.
+  browser: browserUrl ? { url: browserUrl, origin: `http://localhost:${port}` } : undefined,
 });
 
 const wss = new WebSocketServer({ noServer: true });
-const port = Number(process.env.PORT ?? 8787);
 // serve() with the default options builds a plain node:http Server; narrow to it
 // so the graceful-shutdown helpers (http-only) are typed.
 const server = serve(

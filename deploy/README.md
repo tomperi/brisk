@@ -16,31 +16,32 @@ the Node storage/runtime settings. Compose reads them from `deploy/.env` (copy
 `deploy/.env.example`); the Helm chart maps the same names from
 `values.yaml`/secrets.
 
-| Variable                | Default              | Purpose                                                                                   |
-| ----------------------- | -------------------- | ----------------------------------------------------------------------------------------- |
-| `AUTH`                  | _(unset → 503)_      | `none` (open, trusted network) or `google`. Unset fails closed on a public ingress.       |
-| `BASE_HOST`             | _(none)_             | Apex host, e.g. `brisk.example.com`; each site serves at a subdomain of it.               |
-| `VISIBILITY`            | `private`            | `public` opens anonymous view-only (demo mode).                                           |
-| `DEPLOY_HISTORY`        | _(off)_              | `on` retains every published version; unset keeps only the live one (bounded storage).    |
-| `SNAPSHOTS`             | _(off)_              | Site pictures. Cloudflare only for now: `on` stops this build at boot.                    |
-| `SESSION_SECRET`        | _(none)_             | Required when `AUTH=google` (cookie signing). Generate with `openssl rand -hex 32`.       |
-| `GOOGLE_CLIENT_ID`      | _(none)_             | Google OAuth client id (when `AUTH=google`).                                              |
-| `GOOGLE_CLIENT_SECRET`  | _(none)_             | Google OAuth client secret (when `AUTH=google`).                                          |
-| `ALLOWED_EMAIL_DOMAINS` | _(none)_             | Comma/space list of allowed sign-in domains, e.g. `yourco.com`.                           |
-| `ALLOWED_EMAILS`        | _(none)_             | Comma/space list of individually allowed sign-in emails.                                  |
-| `DEPLOY_TOKEN`          | _(none)_             | Optional bearer token for CI deploys.                                                     |
-| `ANTHROPIC_API_KEY`     | _(none)_             | Optional; enables the AI proxy (Anthropic).                                               |
-| `OPENAI_API_KEY`        | _(none)_             | Optional; AI proxy alternative (provider is picked by whichever key is set).              |
-| `TYPESAFE_API_KEY`      | _(none)_             | Optional; label suggestions via Jev. Sends the description and label names to TypeSafe.   |
-| `STORAGE`               | `s3`                 | `fs` (objects on the data volume) or `s3`. Compose and Helm override the default to `fs`. |
-| `SQLITE_PATH`           | `/data/brisk.sqlite` | SQLite database file (always on the volume, in both storage modes).                       |
-| `FS_ROOT`               | `/data/objects`      | Object directory when `STORAGE=fs`.                                                       |
-| `S3_ENDPOINT`           | _(none)_             | S3-compatible endpoint when `STORAGE=s3`.                                                 |
-| `S3_BUCKET`             | _(none)_             | Bucket name when `STORAGE=s3` (**must already exist** — Brisk won't create it).           |
-| `S3_REGION`             | `us-east-1`          | Bucket region when `STORAGE=s3`.                                                          |
-| `S3_ACCESS_KEY_ID`      | _(none)_             | S3 access key when `STORAGE=s3`.                                                          |
-| `S3_SECRET_ACCESS_KEY`  | _(none)_             | S3 secret key when `STORAGE=s3`.                                                          |
-| `PORT`                  | `8787`               | HTTP listen port.                                                                         |
+| Variable                | Default              | Purpose                                                                                           |
+| ----------------------- | -------------------- | ------------------------------------------------------------------------------------------------- |
+| `AUTH`                  | _(unset → 503)_      | `none` (open, trusted network) or `google`. Unset fails closed on a public ingress.               |
+| `BASE_HOST`             | _(none)_             | Apex host, e.g. `brisk.example.com`; each site serves at a subdomain of it.                       |
+| `VISIBILITY`            | `private`            | `public` opens anonymous view-only (demo mode).                                                   |
+| `DEPLOY_HISTORY`        | _(off)_              | `on` retains every published version; unset keeps only the live one (bounded storage).            |
+| `SNAPSHOTS`             | _(off)_              | `on` takes a picture of each site after a deploy. Needs `SNAPSHOT_BROWSER`.                       |
+| `SNAPSHOT_BROWSER`      | _(unset)_            | DevTools address of a headless Chrome, such as `http://127.0.0.1:9222` ([Snapshots](#snapshots)). |
+| `SESSION_SECRET`        | _(none)_             | Required when `AUTH=google` (cookie signing). Generate with `openssl rand -hex 32`.               |
+| `GOOGLE_CLIENT_ID`      | _(none)_             | Google OAuth client id (when `AUTH=google`).                                                      |
+| `GOOGLE_CLIENT_SECRET`  | _(none)_             | Google OAuth client secret (when `AUTH=google`).                                                  |
+| `ALLOWED_EMAIL_DOMAINS` | _(none)_             | Comma/space list of allowed sign-in domains, e.g. `yourco.com`.                                   |
+| `ALLOWED_EMAILS`        | _(none)_             | Comma/space list of individually allowed sign-in emails.                                          |
+| `DEPLOY_TOKEN`          | _(none)_             | Optional bearer token for CI deploys.                                                             |
+| `ANTHROPIC_API_KEY`     | _(none)_             | Optional; enables the AI proxy (Anthropic).                                                       |
+| `OPENAI_API_KEY`        | _(none)_             | Optional; AI proxy alternative (provider is picked by whichever key is set).                      |
+| `TYPESAFE_API_KEY`      | _(none)_             | Optional; label suggestions via Jev. Sends the description and label names to TypeSafe.           |
+| `STORAGE`               | `s3`                 | `fs` (objects on the data volume) or `s3`. Compose and Helm override the default to `fs`.         |
+| `SQLITE_PATH`           | `/data/brisk.sqlite` | SQLite database file (always on the volume, in both storage modes).                               |
+| `FS_ROOT`               | `/data/objects`      | Object directory when `STORAGE=fs`.                                                               |
+| `S3_ENDPOINT`           | _(none)_             | S3-compatible endpoint when `STORAGE=s3`.                                                         |
+| `S3_BUCKET`             | _(none)_             | Bucket name when `STORAGE=s3` (**must already exist** — Brisk won't create it).                   |
+| `S3_REGION`             | `us-east-1`          | Bucket region when `STORAGE=s3`.                                                                  |
+| `S3_ACCESS_KEY_ID`      | _(none)_             | S3 access key when `STORAGE=s3`.                                                                  |
+| `S3_SECRET_ACCESS_KEY`  | _(none)_             | S3 secret key when `STORAGE=s3`.                                                                  |
+| `PORT`                  | `8787`               | HTTP listen port.                                                                                 |
 
 ## The image
 
@@ -84,6 +85,23 @@ MinIO listens on `:9000` (API) and `:9001` (console). The `s3` profile also runs
 a one-shot `createbucket` container that creates `S3_BUCKET` in MinIO (Brisk
 never creates the bucket itself), so no manual bucket setup is needed. Point at
 an external S3 instead by overriding the `S3_*` vars in `.env`.
+
+## Snapshots
+
+`SNAPSHOTS=on` gives the dashboard its gallery: a picture of each site after a
+deploy. Run a headless Chrome beside Brisk and name its DevTools address in
+`SNAPSHOT_BROWSER`. Brisk stops at boot when snapshots are on without it.
+
+- **Share the network.** Chrome opens the sites at `http://localhost:<PORT>`, so
+  put it in the same pod (the chart's `sidecars`) or network namespace
+  (`network_mode: service:brisk` in Compose).
+- **Keep DevTools on 127.0.0.1.** Whoever reaches that port controls the browser:
+  start Chrome with `--headless --remote-debugging-address=127.0.0.1
+--remote-debugging-port=9222` and never publish the port.
+- **Limit where it can go.** Deployed pages run in this Chrome, and what they load
+  can end up in a picture. On a cluster, turn on the chart's `networkPolicy`.
+- Brisk takes one picture at a time, and gives up on a page after 30 seconds. If
+  Chrome is down, deploys still work and the old picture stays.
 
 ## Helm (Kubernetes)
 

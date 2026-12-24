@@ -1,11 +1,5 @@
 import type { Platform } from '../types';
-
-const VIEWPORT = { width: 1440, height: 900 };
-
-/** The gallery shows a long page down to here. Cut in the page, because a
- *  `fullPage` picture of a long report is tens of thousands of pixels tall. */
-const MAX_HEIGHT = 2040;
-const CUT = `html{overflow:hidden!important}body{max-height:${MAX_HEIGHT}px!important;overflow:clip!important}`;
+import { SHOT_CSS, VIEWPORT } from '../screenshot-page';
 
 /** Browser Run's screenshot action. `bestAttempt` shoots what is there when a
  *  page never goes quiet (a poll, an open stream) instead of failing. */
@@ -16,7 +10,7 @@ export function cloudflareScreenshot(browser: BrowserRun): NonNullable<Platform[
       cookies: [{ ...cookie, url, httpOnly: true }],
       viewport: VIEWPORT,
       gotoOptions: { waitUntil: ['load', 'networkidle2'], timeout: 10_000 },
-      addStyleTag: [{ content: CUT }],
+      addStyleTag: [{ content: SHOT_CSS }],
       waitForTimeout: 500,
       bestAttempt: true,
       cacheTTL: 0,

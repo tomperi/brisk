@@ -149,7 +149,7 @@ config:
   # 'on' keeps every deploy as a version; '' deletes the superseded one after
   # each publish. Retaining grows the volume without bound — size it to match.
   deployHistory: ''
-  # Site pictures; Cloudflare only for now, leave empty.
+  # 'on' takes site pictures; needs snapshotBrowser and a Chrome in sidecars.
   snapshots: ''${allowlistBlock}
   storage: ${a.storage}${s3Block}
 
