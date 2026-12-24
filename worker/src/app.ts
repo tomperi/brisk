@@ -6,10 +6,12 @@ import {
   cliConsent,
   cliMint,
   inOnlyAsOpenPage,
+  isSnapshot,
   isVisitor,
   OPEN_PAGES,
   publicScheme,
   SHELL_ASSETS,
+  snapshotCookie,
   type SchemeSource,
 } from './auth';
 import { DocStore, isValidDocId } from './docs';
@@ -36,6 +38,7 @@ import {
 import type { AppEnv, Env } from './env';
 import { version } from '../package.json';
 import type { DbEvent, Platform } from './platform/types';
+import { snapshotKey, takeSnapshot } from './snapshots';
 import { notModified, parseRange, serveStored } from './range';
 import { PLUGINS } from './plugins';
 import { resolveEnabled, withMandatory } from './plugins/resolve';
@@ -105,6 +108,32 @@ export function siteUrl(c: { env: Env } & SchemeSource, site: string): string {
   const named = viaBase ? `${site}.${base}` : url.host;
   const scheme = publicScheme(c, named);
   return viaBase ? `${scheme}://${named}/` : `${scheme}://${named}/s/${site}/`;
+}
+
+const snapshotsOn = (env: Env): boolean => env.SNAPSHOTS === 'on';
+
+const snapshotRequest = async (c: Context<AppEnv>, site: string) => ({
+  url: siteUrl(c, site),
+  cookie: await snapshotCookie(c.env),
+  baseHost: c.env.BASE_HOST,
+});
+
+/** A site as the API reports it. The snapshot fields exist only while SNAPSHOTS
+ *  is on, which is how the dashboard knows whether there is a gallery. */
+function siteJson(c: Context<AppEnv>, info: SiteInfo) {
+  const { snapshot, snapshotStale, ...site } = info;
+  const json = { ...site, url: siteUrl(c, site.name) };
+  if (!snapshotsOn(c.env)) return json;
+  const size = snapshot?.match(/-(\d+)x(\d+)$/);
+  return {
+    ...json,
+    snapshot: snapshot && {
+      url: `/api/sites/${site.name}/snapshot?v=${snapshot}`,
+      width: Number(size?.[1]),
+      height: Number(size?.[2]),
+    },
+    snapshotStale,
+  };
 }
 
 /**
@@ -404,7 +433,7 @@ export function createApp(
       c,
       async () => {
         const sites = await listSites(c.var.platform);
-        return c.json({ sites: sites.map((s) => ({ ...s, url: siteUrl(c, s.name) })) });
+        return c.json({ sites: sites.map((s) => siteJson(c, s)) });
       },
       60,
     );
@@ -437,7 +466,7 @@ export function createApp(
   ): Response => {
     if (!result) return c.json({ error: 'site not found' }, 404);
     if ('error' in result) return c.json({ error: result.error }, 'conflict' in result ? 409 : 400);
-    return c.json({ ...result, url: siteUrl(c, result.name) });
+    return c.json(siteJson(c, result));
   };
 
   app.put('/api/sites/:name/labels', async (c) => {
@@ -474,9 +503,40 @@ export function createApp(
 
   app.get('/api/sites/:name', async (c) => {
     const site = await getSite(c.var.platform, c.req.param('name'));
-    return site
-      ? c.json({ ...site, url: siteUrl(c, site.name) })
-      : c.json({ error: 'not found' }, 404);
+    return site ? c.json(siteJson(c, site)) : c.json({ error: 'not found' }, 404);
+  });
+
+  app.get('/api/sites/:name/snapshot', async (c) => {
+    const name = c.req.param('name');
+    const image = await visitorCached(c, async () => {
+      const id = snapshotsOn(c.env) && (await getSite(c.var.platform, name))?.snapshot;
+      const stored = id && (await c.var.platform.storage.get(snapshotKey(name, id)));
+      if (!stored) return null;
+      return new Response(stored.body, {
+        headers: {
+          'content-type': stored.contentType ?? 'image/jpeg',
+          'cache-control':
+            c.req.query('v') === id ? 'private, max-age=31536000, immutable' : 'no-cache',
+        },
+      });
+    });
+    return image ?? c.json({ error: 'no snapshot' }, 404);
+  });
+
+  // Takes one now: for sites deployed before SNAPSHOTS was on, or whose content
+  // moved on without a deploy.
+  app.post('/api/sites/:name/snapshot', async (c) => {
+    if (!snapshotsOn(c.env)) return c.json({ error: 'snapshots are off (SNAPSHOTS=on)' }, 501);
+    const { platform } = c.var;
+    const name = c.req.param('name');
+    if (!(await getSite(platform, name))) return c.json({ error: 'site not found' }, 404);
+    try {
+      await takeSnapshot(platform, name, { ...(await snapshotRequest(c, name)), settleMs: 0 });
+    } catch (err) {
+      return c.json({ error: (err as Error).message }, 502);
+    }
+    const site = await getSite(platform, name);
+    return site ? c.json(siteJson(c, site)) : c.json({ error: 'site not found' }, 404);
   });
 
   app.get('/api/sites/:name/files', async (c) =>
@@ -546,7 +606,14 @@ export function createApp(
       enabled,
       labelled.labels,
     );
-    return c.json({ ...info, url: siteUrl(c, site) });
+    if (snapshotsOn(c.env)) {
+      c.var.platform.waitUntil(
+        takeSnapshot(c.var.platform, site, await snapshotRequest(c, site)).catch((err: unknown) =>
+          console.error(`[brisk] no snapshot of ${site} (is migration 0007 applied?):`, err),
+        ),
+      );
+    }
+    return c.json(siteJson(c, info));
   });
 
   // ---- realtime ----------------------------------------------------------
@@ -580,8 +647,9 @@ export function createApp(
     const build = async (): Promise<Response | null> => {
       const res = await serveSite(c.var.platform, site, path, c.req.raw.headers);
       // Members get widgets; visitors (edge-cached, signed-out) never do — the
-      // widget is behind auth, and comments are internal review tooling.
-      if (!res || isVisitor(c.var.user)) return res;
+      // widget is behind auth, and comments are internal review tooling. Nor does
+      // the screenshot browser: a picture shows the site, not the tools on it.
+      if (!res || isVisitor(c.var.user) || isSnapshot(c.var.user)) return res;
       // A legacy site (plugins column NULL) never had a set resolved; fall back
       // to the registry defaults so default-on plugins appear without a
       // re-deploy. An explicit stored [] (opt-out) is respected as-is.

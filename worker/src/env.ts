@@ -5,6 +5,8 @@ export interface Env {
   BUCKET: R2Bucket;
   ROOMS: DurableObjectNamespace;
   ASSETS: Fetcher;
+  /** Browser Run; used only while SNAPSHOTS is on. */
+  BROWSER: BrowserRun;
 
   // Instance configuration. These are NOT in wrangler.jsonc — set them as
   // Variables in the Cloudflare dashboard (or `.dev.vars` locally) so the repo
@@ -27,6 +29,11 @@ export interface Env {
    * keep-last-N; only "on" is honored for now.)
    */
   DEPLOY_HISTORY?: 'on' | 'off';
+  /**
+   * "on" photographs each site after a deploy, for the dashboard gallery.
+   * Default: off — it spends browser time, so an instance opts in.
+   */
+  SNAPSHOTS?: 'on' | 'off';
   /**
    * Who gets through OAuth: comma-separated email domains and/or exact
    * emails. Both empty/unset = allow anyone who can complete the Google login.

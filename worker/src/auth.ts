@@ -50,15 +50,53 @@ export const VISITOR: User = { email: 'visitor', name: 'Visitor' };
 
 export const isVisitor = (user: User): boolean => user.email === VISITOR.email;
 
+/** The browser that photographs sites (snapshots.ts). */
+const SNAPSHOT_USER: User = { email: 'snapshot', name: 'Snapshot' };
+const SNAPSHOT_COOKIE = 'brisk_snapshot';
+const SNAPSHOT_TOKEN_SECONDS = 120;
+
+export const isSnapshot = (user: User): boolean => user.email === SNAPSHOT_USER.email;
+
+/** The cookie that signs the screenshot browser in. With auth off it carries no
+ *  proof: there it can only take rights away from whoever sends it. */
+export async function snapshotCookie(env: Env): Promise<{ name: string; value: string }> {
+  const exp = Math.floor(Date.now() / 1000) + SNAPSHOT_TOKEN_SECONDS;
+  const value =
+    authMode(env) === 'google'
+      ? await sign({ kind: 'snapshot', exp }, env.SESSION_SECRET!, 'HS256')
+      : 'open';
+  return { name: SNAPSHOT_COOKIE, value };
+}
+
+async function isSnapshotRequest(c: Context<AppEnv>): Promise<boolean> {
+  const token = getCookie(c, SNAPSHOT_COOKIE);
+  if (!token) return false;
+  if (authMode(c.env) !== 'google') return true;
+  try {
+    return (await verify(token, c.env.SESSION_SECRET!, 'HS256')).kind === 'snapshot';
+  } catch {
+    return false;
+  }
+}
+
+/** Taking a picture must never change a site or spend AI: reads only, and no
+ *  websocket, login, or widget. */
+function snapshotAllowed(method: string, pathname: string): boolean {
+  if (method !== 'GET' && method !== 'HEAD') return false;
+  return !/^\/(auth\/|_plugins\/|api\/ws$)/.test(pathname);
+}
+
+const SNAPSHOT_IMAGE = /^\/api\/sites\/[a-z0-9-]+\/snapshot$/;
+
 /**
  * What a visitor may touch on a public instance: viewing, and nothing that
- * writes, costs money, or opens a websocket. `/api/sites` is the one API
- * exception (the dashboard's list); `/auth/*` past the public login routes is
- * excluded so visitors can't mint CLI tokens.
+ * writes, costs money, or opens a websocket. `/api/sites` and the snapshots it
+ * names are the one API exception (the dashboard's list); `/auth/*` past the
+ * public login routes is excluded so visitors can't mint CLI tokens.
  */
 function visitorAllowed(method: string, pathname: string): boolean {
   if (method !== 'GET' && method !== 'HEAD') return false;
-  if (pathname === '/api/sites') return true;
+  if (pathname === '/api/sites' || SNAPSHOT_IMAGE.test(pathname)) return true;
   if (pathname.startsWith('/api/') || pathname.startsWith('/files/')) return false;
   if (pathname.startsWith('/auth/') || pathname.startsWith('/_plugins/')) return false;
   return true; // static site files, dashboard assets, /brisk.js, /docs
@@ -176,6 +214,7 @@ async function readSession(c: Context<AppEnv>): Promise<User | null> {
   if (!token || !c.env.SESSION_SECRET) return null;
   try {
     const payload = await verify(token, c.env.SESSION_SECRET, 'HS256');
+    if (payload.kind === 'snapshot') return null;
     return {
       email: String(payload.email),
       name: String(payload.name),
@@ -369,6 +408,23 @@ export function cliMint(): MiddlewareHandler<AppEnv> {
   };
 }
 
+function asSnapshot(c: Context<AppEnv>, next: () => Promise<void>): Promise<void> | Response {
+  const { pathname } = new URL(c.req.url);
+  if (!snapshotAllowed(c.req.method, pathname)) {
+    return c.json({ error: 'read-only while taking a snapshot' }, 403);
+  }
+  // Visitors of a public instance see the picture, so it may hold only what they may read.
+  if (
+    authMode(c.env) === 'google' &&
+    c.env.VISIBILITY === 'public' &&
+    !visitorAllowed(c.req.method, pathname)
+  ) {
+    return c.json({ error: 'unauthenticated' }, 401);
+  }
+  c.set('user', SNAPSHOT_USER);
+  return next();
+}
+
 /**
  * Resolves the requesting user. With AUTH=google: session cookie or a CLI
  * bearer token; unauthenticated browsers get bounced to Google, APIs get 401.
@@ -406,12 +462,15 @@ export function auth(): MiddlewareHandler<AppEnv> {
       // an anonymously-writable backend to the whole internet, so never let it be
       // silent.
       if (mode === 'none' && !local) warnOpenPublicOnce(host);
+      if (await isSnapshotRequest(c)) return asSnapshot(c, next);
       c.set('user', devUser());
       return next();
     }
     if (!c.env.SESSION_SECRET) {
       return c.text('Misconfigured: AUTH=google requires the SESSION_SECRET secret.', 500);
     }
+
+    if (await isSnapshotRequest(c)) return asSnapshot(c, next);
 
     const bearer = c.req.header('authorization');
     if (bearer?.startsWith('Bearer ')) {

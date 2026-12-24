@@ -8,6 +8,9 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): Env {
   if (auth === 'google' && !env.SESSION_SECRET) {
     throw new Error('AUTH=google requires SESSION_SECRET');
   }
+  if (env.SNAPSHOTS === 'on') {
+    throw new Error('SNAPSHOTS=on needs Cloudflare Browser Run; the Node build has no browser yet');
+  }
   return {
     // Cloudflare bindings are absent on Node; the platform provides those
     // capabilities via the Platform object, not via c.env. We cast because the
@@ -17,10 +20,12 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): Env {
     BUCKET: undefined as never,
     ROOMS: undefined as never,
     ASSETS: undefined as never,
+    BROWSER: undefined as never,
     BASE_HOST: env.BASE_HOST,
     AUTH: auth,
     VISIBILITY: env.VISIBILITY as Env['VISIBILITY'] | undefined,
     DEPLOY_HISTORY: env.DEPLOY_HISTORY as Env['DEPLOY_HISTORY'] | undefined,
+    SNAPSHOTS: env.SNAPSHOTS as Env['SNAPSHOTS'] | undefined,
     ALLOWED_EMAIL_DOMAINS: env.ALLOWED_EMAIL_DOMAINS,
     ALLOWED_EMAILS: env.ALLOWED_EMAILS,
     SESSION_SECRET: env.SESSION_SECRET,

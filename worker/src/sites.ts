@@ -20,6 +20,10 @@ export interface SiteInfo {
   plugins: string[] | null;
   /** Free-form tags for finding sites on the dashboard; `[]` when none. */
   labels: string[];
+  /** Id of the site's picture, or `null` when none was taken yet. */
+  snapshot: string | null;
+  /** The live deploy has no picture yet, so `snapshot` shows an older one. */
+  snapshotStale: boolean;
 }
 
 interface SiteRow {
@@ -33,6 +37,8 @@ interface SiteRow {
   owner: string | null;
   plugins: string | null;
   labels: string | null;
+  /** Undefined until migration 0007 is applied. */
+  snapshot?: string | null;
 }
 
 /** Subdomain-safe: a site name has to be a valid DNS label. */
@@ -118,6 +124,8 @@ function toInfo(row: SiteRow): SiteInfo {
     owner: row.owner,
     plugins: row.plugins != null ? parseStringArray(row.plugins) : null,
     labels: parseStringArray(row.labels),
+    snapshot: row.snapshot ?? null,
+    snapshotStale: !row.snapshot?.startsWith(`${row.active_deploy}-`),
   };
 }
 
@@ -132,7 +140,7 @@ interface Pointer {
   plugins: string[] | null;
 }
 const pointerCache = new Map<string, { value: Pointer; expires: number }>();
-const POINTER_TTL_MS = 5_000;
+export const POINTER_TTL_MS = 5_000;
 
 async function pointer(platform: Platform, site: string): Promise<Pointer> {
   const cached = pointerCache.get(site);
@@ -532,6 +540,7 @@ export async function deleteSite(platform: Platform, site: string): Promise<bool
   await Promise.all([
     deletePrefix(platform, `deploys/${site}/`),
     deletePrefix(platform, `uploads/${site}/`),
+    deletePrefix(platform, `snapshots/${site}/`),
   ]);
   return (sites?.meta.changes ?? 0) > 0;
 }

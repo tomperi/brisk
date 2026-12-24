@@ -97,6 +97,13 @@ export interface Cache {
   put(key: string, response: Response): Promise<void>;
 }
 
+// ---- screenshots (Browser Run) ---------------------------------------------
+
+export interface ScreenshotCookie {
+  name: string;
+  value: string;
+}
+
 // ---- the bundle handed to every request ----------------------------------
 
 export interface Platform {
@@ -107,4 +114,7 @@ export interface Platform {
   cache: Cache;
   /** Run background work without blocking the response. */
   waitUntil: (p: Promise<unknown>) => void;
+  /** Open `url` in a browser that sends `cookie` and return a JPEG of the page.
+   *  Absent on a runtime with no browser. */
+  screenshot?: (url: string, cookie: ScreenshotCookie) => Promise<ArrayBuffer>;
 }

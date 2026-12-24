@@ -10,6 +10,11 @@ releases are published to
 
 ### Added
 
+- **Hosting** — with `SNAPSHOTS=on`, each deploy is followed by a picture of the
+  site, and `GET /api/sites` reports it as `snapshot`. A site with its own
+  `og:image` is shown by that instead. Off by default and Cloudflare only for
+  now. `POST /api/sites/<name>/snapshot` takes a new one. Apply migration 0007
+  before turning it on.
 - **Changelog** — the `/changelog` page shows pictures. An entry adds one as
   an indented markdown image under its bullet, stored in
   `worker/assets/changelog/`, and every release since 0.4.0 has them.
