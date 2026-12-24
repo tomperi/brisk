@@ -287,7 +287,7 @@ function render() {
   renderPager();
   const total = `${listing.total} ${listing.total === 1 ? 'site' : 'sites'}`;
   const count = typed || selected.size ? `${listing.matching} of ${total}` : total;
-  if (gallery) $('site-count').replaceChildren(count, cell('order', 'freshest first'));
+  if (gallery) $('site-count').replaceChildren(count, cell('order', ', freshest first'));
   else $('site-count').textContent = count + ', freshest first';
   list.replaceChildren(
     ...sites.map((site) => {
