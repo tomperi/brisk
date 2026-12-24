@@ -411,7 +411,8 @@ free-form, normalized to lowercase slugs (`Launch Kit` → `launch-kit`);
 `brisk labels` lists the ones in use so you can reuse a spelling. The dashboard
 shows every label with its site count above the list; clicking labels narrows
 the list to sites that have all of them, the counts follow the narrowed list,
-and the URL (`/?labels=dashboard,marketing`) is shareable. `--labels` wins over
+and the URL (`/?labels=dashboard,marketing`) is shareable. The list shows 100
+sites to a page; search and label counts cover every site. `--labels` wins over
 `brisk.json`; a deploy with neither keeps the site's current labels, and
 `--labels ""` clears them. To relabel without a deploy, use
 `brisk labels add|remove|set <site> a,b` or the "labels" button on a dashboard

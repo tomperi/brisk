@@ -492,6 +492,69 @@ describe('version header', () => {
   });
 });
 
+describe('paged site list', () => {
+  interface Page {
+    sites: { name: string; url: string }[];
+    page: number;
+    pages: number;
+    matching: number;
+    total: number;
+    labels: { label: string; sites: number }[];
+    snapshots: boolean;
+  }
+  const list = async (query: string) =>
+    (await SELF.fetch(`${HOST}/api/sites?${query}`)).json<Page>();
+  const names = (page: Page) => page.sites.map((s) => s.name);
+  const deploy = (name: string, labels: string[], who = 'Pat') =>
+    SELF.fetch(`${HOST}/api/deploy/${name}`, {
+      method: 'POST',
+      body: deployForm({ 'index.html': 'x' }),
+      headers: { 'x-brisk-labels': JSON.stringify(labels), 'x-brisk-username': who },
+    });
+
+  it('pages, searches and counts over every site', async () => {
+    await deploy('paged-a', ['paged']);
+    await deploy('paged-b', ['paged', 'paged-extra'], 'Quinn Paging');
+    await deploy('paged-c', ['paged']);
+    await env.DB.prepare(
+      "UPDATE sites SET updated_at = '2020-01-0' || (instr('cba', substr(name, 7))) WHERE name LIKE 'paged-_'",
+    ).run();
+
+    const first = await list('labels=paged&limit=2');
+    expect(names(first)).toEqual(['paged-a', 'paged-b']);
+    expect(first).toMatchObject({ page: 1, pages: 2, matching: 3, snapshots: false });
+    expect(first.total).toBeGreaterThanOrEqual(3);
+    expect(first.labels).toEqual([
+      { label: 'paged', sites: 3 },
+      { label: 'paged-extra', sites: 1 },
+    ]);
+    expect(first.sites[0]!.url).toBe('http://localhost/s/paged-a/');
+
+    expect(names(await list('labels=paged&limit=2&page=2'))).toEqual(['paged-c']);
+    // A site deleted since the link was made can leave the page past the end.
+    expect(await list('labels=paged&limit=2&page=9')).toMatchObject({ page: 2 });
+
+    // By name, deployer and label, in any case, wherever the site is in the list.
+    expect(names(await list('q=PAGED-C&limit=1'))).toEqual(['paged-c']);
+    expect(names(await list('q=quinn&limit=1'))).toEqual(['paged-b']);
+    expect(names(await list('q=paged-ex&limit=1'))).toEqual(['paged-b']);
+    expect(names(await list('labels=paged,paged-extra&limit=5'))).toEqual(['paged-b']);
+    expect(await list('q=no-such-site&limit=5')).toMatchObject({
+      sites: [],
+      matching: 0,
+      pages: 1,
+    });
+  });
+
+  it('caps a page at 100 and still lists every site without a limit', async () => {
+    expect(await list('limit=5000')).toMatchObject({ limit: 100 });
+    expect(await list('limit=junk&page=-3')).toMatchObject({ limit: 100, page: 1 });
+    const every = await (await SELF.fetch(`${HOST}/api/sites`)).json<Page>();
+    expect(Object.keys(every)).toEqual(['sites']);
+    expect(every.sites).toHaveLength((await list('limit=1')).total);
+  });
+});
+
 describe('site labels', () => {
   const deploy = (name: string, labels?: string) =>
     SELF.fetch(`${HOST}/api/deploy/${name}`, {

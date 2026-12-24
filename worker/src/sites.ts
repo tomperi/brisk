@@ -179,9 +179,51 @@ export async function sitePlugins(
 
 export async function listSites(platform: Platform): Promise<SiteInfo[]> {
   const { results } = await platform.db
-    .prepare('SELECT * FROM sites ORDER BY updated_at DESC')
+    .prepare('SELECT * FROM sites ORDER BY updated_at DESC, name')
     .all<SiteRow>();
   return results.map(toInfo);
+}
+
+export const SITES_PAGE_MAX = 100;
+
+/**
+ * One page of `sites` after a search over all of them: `q` in the name, a deployer
+ * or a label, and every one of `labels`. The counts cover the whole match, and a
+ * page past the end is the last one.
+ */
+export function pageOfSites<T extends Pick<SiteInfo, 'name' | 'owner' | 'updatedBy' | 'labels'>>(
+  sites: T[],
+  opts: { q?: string; labels?: string[]; page?: number; limit?: number } = {},
+) {
+  const q = (opts.q ?? '').trim().toLowerCase();
+  const wanted = opts.labels ?? [];
+  // `owner` is stamped at creation and `updatedBy` is the latest deployer, so a
+  // forced overwrite splits them: both count.
+  const matching = sites.filter(
+    (s) =>
+      wanted.every((label) => s.labels.includes(label)) &&
+      [s.name, s.owner, s.updatedBy, ...s.labels].some((text) => text?.toLowerCase().includes(q)),
+  );
+  const counts = new Map<string, number>();
+  for (const { labels } of matching)
+    for (const label of labels) counts.set(label, (counts.get(label) ?? 0) + 1);
+
+  const whole = (n: number | undefined, fallback: number) =>
+    Math.max(1, Math.floor(n ?? fallback) || fallback);
+  const limit = Math.min(whole(opts.limit, SITES_PAGE_MAX), SITES_PAGE_MAX);
+  const pages = Math.max(1, Math.ceil(matching.length / limit));
+  const page = Math.min(whole(opts.page, 1), pages);
+  return {
+    sites: matching.slice((page - 1) * limit, page * limit),
+    page,
+    pages,
+    limit,
+    matching: matching.length,
+    total: sites.length,
+    labels: [...counts]
+      .map(([label, n]) => ({ label, sites: n }))
+      .sort((a, b) => b.sites - a.sites || a.label.localeCompare(b.label)),
+  };
 }
 
 /** Every label in use with how many sites carry it, most used first. */

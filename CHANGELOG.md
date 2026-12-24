@@ -18,6 +18,10 @@ releases are published to
 - **Dashboard** — with snapshots on, switch between the list and a gallery of
   site pictures. Filter either view, share its address and press Space on a site
   to enlarge its picture. New pictures appear without a page reload.
+- **Dashboard** — sites come 100 to a page, and the search and the label counts
+  cover every site, not only the page on screen. The address keeps the search and
+  the page. `GET /api/sites` takes `limit`, `page`, `q` and `labels`; without
+  `limit` it still lists every site.
 - **Changelog** — the `/changelog` page shows pictures. An entry adds one as
   an indented markdown image under its bullet, stored in
   `worker/assets/changelog/`, and every release since 0.4.0 has them.

@@ -137,7 +137,7 @@
   const slugify = (s) => s.toLowerCase().replace(/[^a-z0-9-]/g, '-');
 
   function subdomainMode() {
-    const first = (window.sites ?? sites ?? [])[0];
+    const first = anySite;
     // Compare hosts, not schemes: the server derives the scheme it hands out
     // (a TLS-terminating proxy in front means it need not match this page's),
     // and only the shape of the host answers subdomain-or-path.
@@ -145,9 +145,23 @@
     return location.hostname !== 'localhost';
   }
 
+  let lookup;
   function refreshNote() {
     const name = nameInput.value;
-    const exists = (sites ?? []).some((s) => s.name === name);
+    showNote(
+      name,
+      sites.some((s) => s.name === name),
+    );
+    clearTimeout(lookup);
+    if (!name || !$('drop-note').hidden) return;
+    // The dashboard holds one page of sites, so ask about a name that is not on it.
+    lookup = setTimeout(async () => {
+      const res = await fetch(`/api/sites/${name}`).catch(() => null);
+      if (res?.ok && nameInput.value === name && !shipping) showNote(name, true);
+    }, 200);
+  }
+
+  function showNote(name, exists) {
     launch.textContent = exists ? 'overwrite' : 'launch';
     $('drop-note').hidden = !exists;
     if (exists)
