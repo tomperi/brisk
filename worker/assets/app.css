@@ -497,6 +497,30 @@ td code {
   font-size: 0.88rem;
 }
 
+.pager {
+  display: flex;
+  justify-content: center;
+  align-items: baseline;
+  gap: 1.25rem;
+  margin-top: 1.5rem;
+  font-size: 0.85rem;
+  color: var(--ink-dim);
+}
+
+.pager[hidden] {
+  display: none;
+}
+
+.pager button:disabled {
+  visibility: hidden;
+}
+
+/* Only a slow search dims the results it is about to replace. */
+#results[aria-busy] {
+  opacity: 0.5;
+  transition: opacity 150ms ease 300ms;
+}
+
 /* ---- mentions & people ----------------------------------------------------- */
 
 .mention-row,

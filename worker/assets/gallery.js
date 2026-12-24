@@ -313,9 +313,8 @@ function createGallery() {
 
   function readURL() {
     dialog.close();
-    const params = new URLSearchParams(location.search);
-    mode = params.get('view') === 'gallery' ? 'gallery' : 'list';
-    filter.value = params.get('q') || '';
+    const view = new URLSearchParams(location.search).get('view');
+    mode = view === 'gallery' ? 'gallery' : 'list';
   }
 
   function syncSwitch() {
@@ -343,6 +342,19 @@ function createGallery() {
   // Lays the sheet out behind the list, so its pictures load before the click.
   $('gallery').onpointerenter = () => mount();
 
+  // Pictures load a screen before they scroll into view. The browser's own
+  // lazy loading reaches much further and fetches most of a page at once.
+  const near = new IntersectionObserver(
+    (entries) => {
+      for (const { isIntersecting, target } of entries) {
+        if (!isIntersecting) continue;
+        near.unobserve(target);
+        target.src = target.dataset.src;
+      }
+    },
+    { rootMargin: '100% 0px' },
+  );
+
   function frame(site, eager) {
     const node = cell('frame', '');
     const image = site.snapshot;
@@ -352,10 +364,13 @@ function createGallery() {
       img.alt = '';
       img.width = image.width;
       img.height = image.height;
-      img.loading = eager ? 'eager' : 'lazy';
       img.decoding = 'async';
       img.onerror = () => img.replaceWith(missing());
-      img.src = image.url;
+      if (eager) img.src = image.url;
+      else {
+        img.dataset.src = image.url;
+        near.observe(img);
+      }
       node.append(img);
     } else node.append(missing());
     if (pending(site)) {
@@ -469,6 +484,7 @@ function createGallery() {
     views.reset();
     visible = items;
     breakAt = 0;
+    near.disconnect();
     sheet.replaceChildren();
     sheet.style.height = '';
     $('no-results').hidden = !!items.length;
@@ -526,7 +542,10 @@ function createGallery() {
     const request = (polling = new AbortController());
     const timeout = setTimeout(() => request.abort(), 8000);
     try {
-      const res = await fetch('/api/sites', { signal: request.signal, cache: 'no-cache' });
+      const res = await fetch('/api/sites?' + listing.query, {
+        signal: request.signal,
+        cache: 'no-cache',
+      });
       if (!res.ok) return;
       const fresh = await res.json();
       if (batch !== waiting) return;
@@ -583,7 +602,8 @@ function createGallery() {
   function zoom(index) {
     preview = index;
     const site = visible[index];
-    $('serial').textContent = String(index + 1).padStart(2, '0') + ' / ' + visible.length;
+    const place = (listing.page - 1) * PAGE_SIZE + index + 1;
+    $('serial').textContent = String(place).padStart(2, '0') + ' / ' + listing.matching;
     $('hero-image').href = $('detail-name').href = site.url;
     $('hero-image').setAttribute('aria-label', 'Open ' + site.name);
     $('detail-name').textContent = site.name + ' ↗';
@@ -609,23 +629,34 @@ function createGallery() {
     checkSnapshots();
   }
 
-  function step(n) {
+  // Past either end of the page, the next page opens at its near end.
+  let turning = false;
+  async function step(n) {
+    if (turning) return;
+    if (listing.pages > 1 && !visible[preview + n]) {
+      turning = true;
+      await turnTo(((listing.page - 1 + n + listing.pages) % listing.pages) + 1);
+      turning = false;
+      if (isZoom() && visible.length) zoom(n > 0 ? 0 : visible.length - 1);
+      return;
+    }
     zoom((preview + n + visible.length) % visible.length);
   }
 
   function allLabels() {
-    renderLabelBar(visible, $('cloud'));
-    $('apply').textContent = 'show ' + visible.length + (visible.length === 1 ? ' site' : ' sites');
+    renderLabelBar($('cloud'));
+    const count = listing.matching;
+    $('apply').textContent = 'show ' + count + (count === 1 ? ' site' : ' sites');
     present('labels', 'Filter by label');
   }
 
-  function filtered(label) {
+  function filtered(label, typed) {
     const picker = dialog.open && dialog.className === 'labels';
     if (picker) allLabels();
     else dialog.close();
     const top = tools.getBoundingClientRect().top;
     if (top <= 0) window.scrollBy(0, $('results').getBoundingClientRect().top - tools.offsetHeight);
-    if (!label && document.activeElement === filter) return;
+    if (typed || (!label && document.activeElement === filter)) return;
     const bar = picker ? $('cloud') : tagRow;
     const target = [...bar.children].find((button) => button.dataset.label === label);
     const fallback = picker ? $('apply') : $('all-labels').hidden ? filter : $('all-labels');
@@ -755,6 +786,7 @@ function createGallery() {
   function disable() {
     controller.abort();
     observer?.disconnect();
+    near.disconnect();
     views.reset();
     views.show('list');
     dialog.close();

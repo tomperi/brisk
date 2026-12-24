@@ -39,15 +39,14 @@ document.querySelectorAll('.copy[data-copy]').forEach((b) => wireCopy(b));
 
 // ---- site list ----------------------------------------------------------------
 
-let sites = [];
-let gallery;
+// The server searches and pages; `sites` is only the page on screen, and
+// `listing` holds the counts for everything that matches.
 
-// `owner` is stamped at creation and `updatedBy` is the latest deployer, so a
-// forced overwrite splits them — both count. `owner` is NULL on older sites.
-const matches = (site, needle) =>
-  site.name.includes(needle) ||
-  [site.owner, site.updatedBy].some((label) => label?.toLowerCase().includes(needle)) ||
-  (site.labels ?? []).some((label) => label.includes(needle));
+const PAGE_SIZE = 100;
+let sites = [];
+let listing = { query: null, total: 0, matching: 0, page: 1, pages: 1, labels: [] };
+let anySite; // the last site seen, for the shape of a site URL
+let gallery;
 
 // ---- label filter -----------------------------------------------------------------
 // The selected labels live in the URL (?labels=marketing,dashboard) so a filtered
@@ -61,28 +60,57 @@ const selectedFromUrl = () =>
       .filter(Boolean),
   );
 
-let selected = selectedFromUrl();
+let selected;
+let page;
+
+function readFilters() {
+  const params = new URLSearchParams(location.search);
+  selected = selectedFromUrl();
+  $('filter').value = params.get('q') ?? '';
+  page = Math.max(1, Math.floor(Number(params.get('page'))) || 1);
+}
+readFilters();
+
+function listQuery() {
+  const params = new URLSearchParams({ limit: PAGE_SIZE, page });
+  const q = $('filter').value.trim();
+  if (q) params.set('q', q);
+  if (selected.size) params.set('labels', [...selected].join(','));
+  return params.toString();
+}
 
 function saveFilters(replace = false) {
   const url = new URL(location.href);
-  if (selected.size) url.searchParams.set('labels', [...selected].join(','));
-  else url.searchParams.delete('labels');
-  if (gallery) {
-    if (gallery.view === 'gallery') url.searchParams.set('view', 'gallery');
-    else url.searchParams.delete('view');
-    if ($('filter').value) url.searchParams.set('q', $('filter').value);
-    else url.searchParams.delete('q');
-  }
+  const put = (key, value) =>
+    value ? url.searchParams.set(key, value) : url.searchParams.delete(key);
+  put('labels', [...selected].join(','));
+  put('q', $('filter').value);
+  put('page', page > 1 && page);
+  if (gallery) put('view', gallery.view === 'gallery' && 'gallery');
   // Commas read better than %2C in a link people paste around.
   history[replace ? 'replaceState' : 'pushState'](null, '', url.href.replace(/%2C/gi, ','));
 }
 
-function setSelected(next, focusLabel) {
+async function setSelected(next, focusLabel) {
   selected = next;
+  page = 1;
   saveFilters();
-  render();
+  await load();
   gallery?.filtered(focusLabel);
 }
+
+async function turnTo(number) {
+  page = number;
+  saveFilters();
+  await load();
+  window.scrollBy(0, $('results').getBoundingClientRect().top - $('site-tools').offsetHeight);
+  document
+    .querySelector('.pane:not([inert]) :is(.site-row, .print) > a')
+    ?.focus({ preventScroll: true });
+}
+
+$('newer').onclick = () => turnTo(listing.page - 1);
+$('older').onclick = () => turnTo(listing.page + 1);
 
 const toggleLabel = (label) => {
   const next = new Set(selected);
@@ -91,9 +119,10 @@ const toggleLabel = (label) => {
 };
 
 addEventListener('popstate', () => {
-  selected = selectedFromUrl();
+  readFilters();
   gallery?.readURL();
   render();
+  if (listQuery() !== listing.query) load();
 });
 
 function labelButton(label, className) {
@@ -106,24 +135,18 @@ function labelButton(label, className) {
   return b;
 }
 
-/** Selected labels as removable chips, then every other label on the visible
- *  rows with how many of them carry it: a click never empties the list. */
-function renderLabelBar(visible, bar = $('label-filter')) {
-  const counts = new Map();
-  for (const site of visible) {
-    for (const label of site.labels ?? []) {
-      if (!selected.has(label)) counts.set(label, (counts.get(label) ?? 0) + 1);
-    }
-  }
+/** Selected labels as removable chips, then every other label on the matching
+ *  sites with how many of them carry it: a click never empties the list. */
+function renderLabelBar(bar = $('label-filter')) {
   const chips = [...selected].map((label) => {
     const chip = labelButton(label, 'chip');
     chip.title = `stop filtering by ${label}`;
     chip.append(cell('x', '×'));
     return chip;
   });
-  const facets = [...counts]
-    .sort(([a, n], [b, m]) => m - n || a.localeCompare(b))
-    .map(([label, n]) => {
+  const facets = listing.labels
+    .filter(({ label }) => !selected.has(label))
+    .map(({ label, sites: n }) => {
       const facet = labelButton(label, 'label facet');
       facet.title = `only sites labelled ${label}`;
       facet.append(cell('n', String(n)));
@@ -159,6 +182,7 @@ function toggleEditing(name) {
   focusLabelInput = editing !== null;
   focusEditButton = editing === null ? name : null;
   render();
+  if (editing) loadLabelOptions();
 }
 
 function changeLabels(site, change, typed = '') {
@@ -188,18 +212,27 @@ async function saveLabels(site, change, typed) {
   // A saved add clears the input only if it still holds what was sent.
   if (!error && typed && draft.site === site.name && draft.value === typed) draft.value = '';
   render();
+  if (error) return;
+  load(); // the counts moved, and the row may no longer match
+  loadLabelOptions();
+}
+
+let labelsInUse = [];
+
+async function loadLabelOptions() {
+  const res = await fetch('/api/labels').catch(() => null);
+  if (!res?.ok) return;
+  labelsInUse = (await res.json()).labels.map(({ label }) => label);
+  const site = sites.find((s) => s.name === editing);
+  if (site) labelOptions(site);
 }
 
 /** Every label in use, most used first, minus the ones this site already has. */
 function labelOptions(site) {
-  const counts = new Map();
-  for (const s of sites) for (const l of s.labels ?? []) counts.set(l, (counts.get(l) ?? 0) + 1);
-  const options = $('label-options');
-  options.replaceChildren(
-    ...[...counts]
-      .filter(([label]) => !(site.labels ?? []).includes(label))
-      .sort(([a, n], [b, m]) => m - n || a.localeCompare(b))
-      .map(([label]) => Object.assign(document.createElement('option'), { value: label })),
+  $('label-options').replaceChildren(
+    ...labelsInUse
+      .filter((label) => !(site.labels ?? []).includes(label))
+      .map((label) => Object.assign(document.createElement('option'), { value: label })),
   );
 }
 
@@ -248,20 +281,16 @@ function render() {
     ? document.activeElement.closest('li')?.dataset.site
     : null;
   const typed = $('filter').value.trim();
-  const visible = sites.filter(
-    (s) =>
-      matches(s, typed.toLowerCase()) &&
-      [...selected].every((label) => (s.labels ?? []).includes(label)),
-  );
   // An edit can filter its own row out (removing the selected label): close it.
-  if (editing && !visible.some((s) => s.name === editing)) editing = null;
-  renderLabelBar(visible);
-  const total = `${sites.length} ${sites.length === 1 ? 'site' : 'sites'}`;
-  const count = typed || selected.size ? `${visible.length} of ${total}` : total;
+  if (editing && !sites.some((s) => s.name === editing)) editing = null;
+  renderLabelBar();
+  renderPager();
+  const total = `${listing.total} ${listing.total === 1 ? 'site' : 'sites'}`;
+  const count = typed || selected.size ? `${listing.matching} of ${total}` : total;
   if (gallery) $('site-count').replaceChildren(count, cell('order', 'freshest first'));
   else $('site-count').textContent = count + ', freshest first';
   list.replaceChildren(
-    ...visible.map((site) => {
+    ...sites.map((site) => {
       const li = document.createElement('li');
       li.className = 'site-row';
       li.dataset.site = site.name;
@@ -320,8 +349,8 @@ function render() {
       return li;
     }),
   );
-  if (gallery) gallery.render(visible);
-  else if (!visible.length && (typed || selected.size)) {
+  if (gallery) gallery.render(sites);
+  else if (!sites.length && (typed || selected.size)) {
     const li = document.createElement('li');
     li.className = 'list-empty';
     const wanted = [typed && `“${typed}”`, ...[...selected].map((l) => `#${l}`)].filter(Boolean);
@@ -336,6 +365,15 @@ function render() {
   else if (onEditButton) editButton(onEditButton);
   focusEditButton = null;
   focusLabelInput = false;
+}
+
+function renderPager() {
+  const { page: current, pages, matching } = listing;
+  $('pager').hidden = pages < 2;
+  $('newer').disabled = current === 1;
+  $('older').disabled = current === pages;
+  const first = (current - 1) * PAGE_SIZE + 1;
+  $('page-range').textContent = `${first}–${first + sites.length - 1} of ${matching}`;
 }
 
 function cell(className, text) {
@@ -369,21 +407,32 @@ async function loadOnce() {
   // Fetch after queued label saves, and keep any that land while the fetch is out.
   await saving;
   savedDuringLoad = new Map();
-  const res = await fetch('/api/sites').catch(() => null);
+  const query = listQuery();
+  $('results').setAttribute('aria-busy', 'true');
+  const res = await fetch(`/api/sites?${query}`).catch(() => null);
   const fresh = res?.ok ? await res.json() : null;
   const saved = savedDuringLoad;
   savedDuringLoad = null;
+  if (reloadWanted) return; // the search moved on while this one was out
+  $('results').removeAttribute('aria-busy');
   if (!fresh) {
     const section = $('sites-section');
     section.hidden = false;
     $('site-count').textContent =
       `couldn't load sites (${res?.status ?? 'offline'}) — try reloading`;
-    showFilter(false);
+    if (listing.query === null) showFilter(false);
     return;
   }
-  const anchor = gallery?.capture();
+  const anchor = query === listing.query ? gallery?.capture() : null;
   ({ sites } = fresh);
-  if (sites.length && Object.hasOwn(sites[0], 'snapshot') && typeof createGallery === 'function') {
+  listing = { ...fresh, query };
+  anySite = sites[0] ?? anySite;
+  if (page !== fresh.page) {
+    page = fresh.page;
+    listing.query = listQuery();
+    saveFilters(true);
+  }
+  if (fresh.snapshots && fresh.total && typeof createGallery === 'function') {
     gallery ??= createGallery();
     gallery.watch();
   } else if (gallery) {
@@ -395,7 +444,7 @@ async function loadOnce() {
   }
   for (const s of sites) if (saved.has(s.name)) s.labels = saved.get(s.name);
 
-  if (!sites.length) {
+  if (!fresh.total) {
     // The quickstart teaches deploying — pointless for signed-out visitors.
     if (await window.briskWhoami) {
       $('quickstart').hidden = false;
@@ -409,25 +458,24 @@ async function loadOnce() {
   }
   $('sites-section').hidden = false;
   $('quickstart').hidden = true;
-  showFilter(Boolean(gallery) || sites.length >= 9);
+  showFilter(Boolean(gallery) || fresh.total >= 9 || Boolean($('filter').value));
   render();
   gallery?.restore(anchor);
 }
 
-/** Hiding the box clears it and repaints. Clearing alone fires no input event,
- *  so the rows a stale value was hiding would stay hidden with the only control
- *  that could bring them back gone from the page. */
 function showFilter(on) {
   $('filter').hidden = !on;
-  if (on || !$('filter').value) return;
-  $('filter').value = '';
-  render();
 }
 
+let typing;
 $('filter').addEventListener('input', () => {
-  if (gallery) saveFilters(true);
-  render();
-  gallery?.filtered();
+  page = 1;
+  saveFilters(true);
+  clearTimeout(typing);
+  typing = setTimeout(async () => {
+    await load();
+    gallery?.filtered(undefined, true);
+  }, 150);
 });
 
 document.addEventListener('keydown', (e) => {
@@ -486,6 +534,13 @@ async function loadMentions() {
   const mentions = Array.isArray(result) ? result : [];
   await sitesLoaded;
   const urls = new Map(sites.map((s) => [s.name, s.url]));
+  const elsewhere = new Set(mentions.map((m) => m.site).filter((name) => !urls.has(name)));
+  await Promise.all(
+    [...elsewhere].map(async (name) => {
+      const site = await fetch(`/api/sites/${encodeURIComponent(name)}`).catch(() => null);
+      if (site?.ok) urls.set(name, (await site.json()).url);
+    }),
+  );
 
   const unread = mentions.filter((m) => m.unread).length;
   $('mentions-count').textContent = !mentions.length
