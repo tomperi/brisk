@@ -109,20 +109,6 @@ header nav :is(#keys, #theme) {
   gap: 11px 24px;
   line-height: 1.55;
 }
-[data-view] #site-count {
-  font-size: 22px;
-  letter-spacing: -0.045em;
-  line-height: 1.3;
-  font-weight: 700;
-  color: var(--ink);
-}
-#site-count .order {
-  font-size: 13px;
-  font-weight: 400;
-  color: var(--ink-dim);
-  letter-spacing: 0;
-  margin-left: 1em;
-}
 [data-view] #filter {
   width: 270px;
   font-size: 13px;
@@ -633,30 +619,35 @@ html:has(#site-dialog[open]) {
 /* No labels: the size slider joins the first row, in both views, so the toolbar
    keeps its height on a switch (a new height ends the animation). */
 @media (min-width: 781px) {
-  #site-tools:has(#label-filter[hidden]):has(#all-labels[hidden]) {
+  [data-view] #site-tools:has(#label-filter[hidden]):has(#all-labels[hidden]) {
+    flex-wrap: nowrap;
+    column-gap: 20px;
     #facets {
       display: contents;
     }
     #site-count {
       order: -2;
+      flex: none;
+    }
+    #view-switch {
+      flex: none;
     }
     #density {
       order: -1;
     }
     #filter {
-      flex: 0 1 270px;
+      flex: 0 1 255px;
       min-width: 180px;
       margin-left: 0;
     }
-    .order {
-      display: none;
-    }
   }
 }
-@media (max-width: 1050px) {
+@media (max-width: 900px) {
   #site-count .order {
     display: none;
   }
+}
+@media (max-width: 1050px) {
   [data-view] #site-tools {
     column-gap: 16px;
   }
@@ -707,7 +698,6 @@ html:has(#site-dialog[open]) {
     gap: 5px 8px;
   }
   [data-view] #site-count {
-    font-size: 16px;
     flex: 1;
     min-width: 0;
   }
