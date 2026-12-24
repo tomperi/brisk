@@ -27,6 +27,8 @@ import {
   listLabels,
   listSites,
   MAX_LABELS,
+  normalizeLabel,
+  pageOfSites,
   parseLabels,
   serveSite,
   siteFromHost,
@@ -428,16 +430,32 @@ export function createApp(
 
   // The one /api/ route visitors may hit (the dashboard's list). Cache it for
   // them too — uncached it's a full-table D1 read on every anonymous request.
+  // With `limit` it answers one page of a search; without, every site (the CLI).
   app.get('/api/sites', async (c) => {
-    const res = await visitorCached(
-      c,
-      async () => {
-        const sites = await listSites(c.var.platform);
-        return c.json({ sites: sites.map((s) => siteJson(c, s)) });
-      },
-      60,
-    );
-    return res!; // build() never returns null here
+    const everySite = async () =>
+      (await visitorCached(
+        c,
+        async () => c.json({ sites: (await listSites(c.var.platform)).map((s) => siteJson(c, s)) }),
+        60,
+      ))!; // build() never returns null here
+    const { q, labels, page, limit } = c.req.query();
+    if (limit === undefined) return everySite();
+
+    const search = {
+      q,
+      labels: labels?.split(',').map(normalizeLabel).filter(Boolean),
+      page: Number(page),
+      limit: Number(limit),
+    };
+    const snapshots = snapshotsOn(c.env);
+    if (!isVisitor(c.var.user)) {
+      const found = pageOfSites(await listSites(c.var.platform), search);
+      return c.json({ ...found, sites: found.sites.map((s) => siteJson(c, s)), snapshots });
+    }
+    // Searching the cached list keeps a visitor's random `q` away from D1.
+    const all = await (await everySite()).json<{ sites: SiteInfo[] }>();
+    c.header('cache-control', 'public, max-age=60');
+    return c.json({ ...pageOfSites(all.sites, search), snapshots });
   });
 
   app.get('/api/labels', async (c) => c.json({ labels: await listLabels(c.var.platform) }));

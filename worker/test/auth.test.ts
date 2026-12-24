@@ -333,6 +333,31 @@ describe('visibility=public (demo mode)', () => {
     expect(res.status).toBe(200);
   });
 
+  it('searches the cached list for visitors, so a random q never reaches D1', async () => {
+    const deploy = (name: string) => {
+      const form = new FormData();
+      form.append('files', new File(['x'], 'index.html'));
+      return fetchAs(publicEnv, `/api/deploy/${name}`, {
+        method: 'POST',
+        headers: { authorization: 'Bearer ci-token' },
+        body: form,
+      });
+    };
+    const search = async (q: string) => {
+      const res = await fetchUrl(
+        publicEnv,
+        `http://paged.brisk.example.com/api/sites?limit=10&q=${q}`,
+      );
+      expect(res.headers.get('cache-control')).toBe('public, max-age=60');
+      return (await res.json<{ sites: { name: string }[] }>()).sites.map((s) => s.name);
+    };
+    await deploy('visitor-seen');
+    expect(await search('visitor-seen')).toEqual(['visitor-seen']);
+    await deploy('visitor-late');
+    expect(await search('visitor-late')).toEqual([]);
+    expect(await search('visitor-')).toEqual(['visitor-seen']);
+  });
+
   it('lets visitors read /llms.txt (as any GET outside the API would be)', async () => {
     const res = await fetchAs(publicEnv, '/llms.txt');
     expect(res.status).toBe(200);
