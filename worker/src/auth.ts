@@ -409,8 +409,17 @@ export function cliMint(): MiddlewareHandler<AppEnv> {
 }
 
 function asSnapshot(c: Context<AppEnv>, next: () => Promise<void>): Promise<void> | Response {
-  if (!snapshotAllowed(c.req.method, new URL(c.req.url).pathname)) {
+  const { pathname } = new URL(c.req.url);
+  if (!snapshotAllowed(c.req.method, pathname)) {
     return c.json({ error: 'read-only while taking a snapshot' }, 403);
+  }
+  // Visitors of a public instance see the picture, so it may hold only what they may read.
+  if (
+    authMode(c.env) === 'google' &&
+    c.env.VISIBILITY === 'public' &&
+    !visitorAllowed(c.req.method, pathname)
+  ) {
+    return c.json({ error: 'unauthenticated' }, 401);
   }
   c.set('user', SNAPSHOT_USER);
   return next();
