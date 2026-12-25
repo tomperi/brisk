@@ -21,6 +21,10 @@ then run as `node cli/dist/cli.js …`.
   teaches coding agents the `brisk.*` API inside every initialized site
   folder. Any SDK surface change must be reflected there (and in
   `worker/assets/docs.html` and `skills/brisk/references/sdk.md`).
+- **`skills/brisk/SKILL.md` teaches agents the CLI** (the instance serves it
+  at `/skill.md`). A change to a command, a flag, the default output or the
+  paging of `brisk` updates that file in the same PR, with the fallback for an
+  older server or CLI.
 - **`brisk plugin` is generic — no per-plugin code.** It reads each plugin's
   action manifest from the server (`/api/plugins[/:id]`) and dispatches
   actions by name, so a fork adds plugins without touching the CLI. It's
