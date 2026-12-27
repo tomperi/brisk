@@ -13,8 +13,9 @@ releases are published to
 - **Hosting** — with `SNAPSHOTS=on`, each deploy is followed by a picture of the
   site, and `GET /api/sites` reports it as `snapshot`. A site with its own
   `og:image` is shown by that instead. Off by default and Cloudflare only for
-  now. `POST /api/sites/<name>/snapshot` takes a new one. Apply migration 0007
-  before turning it on.
+  now. `POST /api/sites/<name>/snapshot` takes a new one. A page gets
+  2.5 seconds to draw first, and a rate-limited picture is tried once more.
+  Apply migration 0007 before turning it on.
 - **Dashboard** — with snapshots on, switch between the list and a gallery of
   site pictures. Filter either view, share its address and press Space on a site
   to enlarge its picture. New pictures appear without a page reload.

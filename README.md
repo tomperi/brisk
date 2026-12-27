@@ -247,7 +247,8 @@ to start with it on.
 - Apply the D1 migrations first (`wrangler d1 migrations apply brisk --remote`).
 - A site can choose its picture: an `og:image` on its home page that names a
   PNG, JPEG, WebP or GIF in the same deploy (up to 2 MB) is used as is, and
-  costs no browser time.
+  costs no browser time. A page that draws with WebGL needs one, because
+  Browser Run screenshots have no WebGL (`examples/room` shows how).
 - A picture shows the site as it was after its last deploy. Take a new one, or
   the first one of an older site, with `POST /api/sites/<name>/snapshot`.
 - The browser signs in as a read-only identity: it can load a page and read its

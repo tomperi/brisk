@@ -38,7 +38,8 @@ function instance(over: Partial<Env> = {}, shoot: () => unknown = () => undefine
   const shots: { url: string; cookies: { name: string; value: string }[] }[] = [];
   const quickAction = async (_action: string, options: (typeof shots)[number]) => {
     shots.push(options);
-    await shoot();
+    const answer = await shoot();
+    if (answer instanceof Response) return answer;
     return new Response(jpeg(1440, 900 + shots.length));
   };
   const on = {
@@ -124,6 +125,20 @@ describe('snapshots', () => {
     expect(await on.info('snap-race')).toMatchObject({ snapshot: null, snapshotStale: true });
     expect(await stored('snap-race')).toBe(0);
   });
+
+  it('try once more when the browser is rate limited', async () => {
+    let limited = 1;
+    const on = instance({}, () =>
+      limited-- > 0 ? new Response('{}', { status: 429, headers: { 'retry-after': '0' } }) : null,
+    );
+    await on.deploy('snap-rate');
+    expect((await on.info('snap-rate')).snapshot).toBeTruthy();
+    expect(on.shots.length).toBe(2);
+    limited = 2;
+    const res = await on.request('/api/sites/snap-rate/snapshot', { method: 'POST' });
+    expect(res.status).toBe(502);
+    expect(on.shots.length).toBe(4);
+  }, 20_000);
 
   it('keep the old picture when the browser fails', async () => {
     let broken = false;
