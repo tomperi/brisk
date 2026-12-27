@@ -1,12 +1,13 @@
 # syntax=docker/dockerfile:1
 
 # ---- build: install workspace deps, build SDK + bundle the Node entry ----
-FROM node:24-slim AS build
+FROM node:26-slim AS build
 WORKDIR /repo
-RUN corepack enable
 # Copy the whole monorepo (the .dockerignore keeps it lean) — the build needs
 # the sdk to generate worker/assets/brisk.js and the worker to bundle.
 COPY . .
+# Node 25+ images have no Corepack: install the pnpm that package.json pins.
+RUN npm install -g "$(node -p "require('./package.json').packageManager")"
 # Generate the built assets (brisk.js via the sdk, changelog.html from
 # CHANGELOG.md, skill.md + sdk.md from skills/brisk/, llms.txt from the skill +
 # docs + README + CHANGELOG, plugin widget bundles — all gitignored, so absent
@@ -24,7 +25,7 @@ RUN pnpm install --frozen-lockfile \
  && pnpm --filter @usebrisk/worker --legacy deploy --prod --frozen-lockfile /prod
 
 # ---- runtime: slim image with only prod deps + the bundle/assets/migrations ----
-FROM node:24-slim AS runtime
+FROM node:26-slim AS runtime
 ENV NODE_ENV=production \
     NODE_OPTIONS=--disable-warning=ExperimentalWarning \
     PORT=8787 \

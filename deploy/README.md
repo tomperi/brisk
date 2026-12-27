@@ -45,9 +45,9 @@ the Node storage/runtime settings. Compose reads them from `deploy/.env` (copy
 ## The image
 
 The build context is the **monorepo root** (the build needs the SDK to generate
-`worker/assets/brisk.js`). A Node 24 stage installs the workspace, builds the
+`worker/assets/brisk.js`). A Node 26 stage installs the workspace, builds the
 SDK, and bundles the Node entry (`pnpm --filter @usebrisk/worker build:node` →
-`worker/dist/index.node.js`); the runtime stage is a slim `node:24-slim` image
+`worker/dist/index.node.js`); the runtime stage is a slim `node:26-slim` image
 with only the worker's production deps, the bundle, `assets/`, and
 `migrations/`, running as the non-root `node` user.
 

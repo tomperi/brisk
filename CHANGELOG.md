@@ -29,6 +29,11 @@ releases are published to
   an indented markdown image under its bullet, stored in
   `worker/assets/changelog/`, and every release since 0.4.0 has them.
 
+### Changed
+
+- **Docker image** — runs Node 26 LTS instead of Node 24. CI and releases move
+  from Node 22 to 26 too. The CLI and `create-brisk` still run on Node 20.12.
+
 ## [0.4.8] - 2026-12-09
 
 ### Added
