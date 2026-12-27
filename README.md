@@ -262,7 +262,7 @@ to start with it on.
 With snapshots on and at least one site, the dashboard offers **list** (the
 default) and **gallery**. Share a filtered gallery with a link like `/?view=gallery&labels=launch&q=report`.
 Use the size slider to fit more pictures on screen. On a focused site, press
-Space to enlarge the picture, ← or → to browse and Enter to open the site.
+Space to enlarge the picture, ← or → to browse and Enter to open the site. Press ? for all the shortcuts.
 For about 35 seconds after a deploy, the gallery checks for a new picture and
 shows the previous one if available. A failed capture leaves the old picture
 or a “no snapshot” space.
