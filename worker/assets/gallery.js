@@ -673,7 +673,6 @@ function createGallery() {
   $('prev').onclick = () => step(-1);
   $('next').onclick = () => step(1);
   $('all-labels').onclick = allLabels;
-  $('keys').onclick = () => present('info', 'Keyboard shortcuts');
   $('apply').onclick = $('close').onclick = () => dialog.close();
   dialog.onclick = (event) => {
     if (event.target !== dialog) return;
@@ -728,6 +727,10 @@ function createGallery() {
       return;
     }
     if (!e.target.matches || e.target.matches('input,select,textarea')) return;
+    if (key === '?') {
+      e.preventDefault();
+      return present('info', 'Keyboard shortcuts');
+    }
     if (key === '/' && !filter.hidden) {
       e.preventDefault();
       filter.focus();
@@ -784,7 +787,7 @@ function createGallery() {
     } catch {}
   };
   const observer = window.ResizeObserver && new ResizeObserver(monitor);
-  const controls = ['theme', 'keys', 'density', 'view-switch', 'gallery-pane'];
+  const controls = ['theme', 'density', 'view-switch', 'gallery-pane'];
   function disable() {
     controller.abort();
     observer?.disconnect();

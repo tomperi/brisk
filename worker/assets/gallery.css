@@ -69,7 +69,6 @@
   flex-shrink: 0;
 }
 :where(
-  #keys,
   #theme,
   #view-switch button,
   #all-labels,
@@ -85,11 +84,11 @@
   cursor: pointer;
   white-space: nowrap;
 }
-header nav :is(#keys, #theme) {
+header nav #theme {
   color: var(--ink-dim);
   font-size: 0.85rem;
 }
-:is(#keys, #theme, #all-labels, #view-switch button, #site-dialog button):hover {
+:is(#theme, #all-labels, #view-switch button, #site-dialog button):hover {
   color: var(--accent);
 }
 #facets {
