@@ -114,7 +114,9 @@ describe('snapshots', () => {
   it('drop a picture that a newer deploy overtook', async () => {
     const off = instance({ SNAPSHOTS: undefined });
     await off.deploy('snap-race');
-    const on = instance({}, () => off.deploy('snap-race'));
+    const on = instance({}, async () => {
+      await off.deploy('snap-race');
+    });
     const platform = buildCloudflarePlatform(on.env, createExecutionContext());
     const taken = await takeSnapshot(platform, 'snap-race', {
       url: 'http://x/',
