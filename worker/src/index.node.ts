@@ -4,7 +4,7 @@ import { WebSocketServer } from 'ws';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { configFromEnv } from './platform/node/config';
-import { buildNodeApp, storageFromEnv } from './platform/node/platform';
+import { browserFromEnv, buildNodeApp, storageFromEnv } from './platform/node/platform';
 
 const here = dirname(fileURLToPath(import.meta.url));
 // Compiled layout: dist/index.node.js with assets + migrations resolved relative
@@ -12,16 +12,18 @@ const here = dirname(fileURLToPath(import.meta.url));
 const ASSETS_DIR = process.env.ASSETS_DIR ?? join(here, '..', 'assets');
 const MIGRATIONS_DIR = process.env.MIGRATIONS_DIR ?? join(here, '..', 'migrations');
 
+const port = Number(process.env.PORT ?? 8787);
+
 const { app, rooms } = buildNodeApp({
   config: configFromEnv(),
   dbPath: process.env.SQLITE_PATH ?? '/data/brisk.sqlite',
   migrationsDir: MIGRATIONS_DIR,
   assetsDir: ASSETS_DIR,
   storage: storageFromEnv(),
+  browser: browserFromEnv(port),
 });
 
 const wss = new WebSocketServer({ noServer: true });
-const port = Number(process.env.PORT ?? 8787);
 // serve() with the default options builds a plain node:http Server; narrow to it
 // so the graceful-shutdown helpers (http-only) are typed.
 const server = serve(

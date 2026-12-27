@@ -117,7 +117,7 @@ describe('snapshots', () => {
     const platform = buildCloudflarePlatform(on.env, createExecutionContext());
     const taken = await takeSnapshot(platform, 'snap-race', {
       url: 'http://x/',
-      cookie: { name: 'a', value: 'b' },
+      cookie: async () => ({ name: 'a', value: 'b' }),
       settleMs: 0,
     });
     expect(taken).toBe(false);

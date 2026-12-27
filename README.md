@@ -241,8 +241,8 @@ Set `SNAPSHOTS=on` and every deploy is followed, a few seconds later, by a
 picture of the site, taken with Cloudflare
 [Browser Run](https://developers.cloudflare.com/browser-run/). It is off by
 default because it spends browser time: Workers Free includes 10 minutes a day,
-Workers Paid 10 hours a month. Cloudflare only for now; the Node build refuses
-to start with it on.
+Workers Paid 10 hours a month. A self-hosted Node build uses a headless Chrome
+that you run beside it: see [deploy/README.md](deploy/README.md#snapshots).
 
 - Apply the D1 migrations first (`wrangler d1 migrations apply brisk --remote`).
 - A site can choose its picture: an `og:image` on its home page that names a

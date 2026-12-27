@@ -17,7 +17,8 @@ config:
   auth: '' # google | none
   visibility: private # or: public
   deployHistory: '' # set to `on` to retain every published version; empty keeps only the live one
-  snapshots: '' # site pictures; Cloudflare only for now, leave empty here
+  snapshots: '' # `on` for site pictures; needs snapshotBrowser and a Chrome in `sidecars`
+  snapshotBrowser: '' # e.g. http://127.0.0.1:9222
   allowedEmails: ''
   allowedEmailDomains: ''
   storage: fs # fs | s3
@@ -103,6 +104,10 @@ networkPolicy:
     - 172.16.0.0/12
     - 192.168.0.0/16
     - 169.254.0.0/16
+
+# Extra containers in the Brisk pod, such as the headless Chrome that takes the
+# site pictures (see README → Snapshots).
+sidecars: []
 
 nodeSelector: {}
 tolerations: []

@@ -10,9 +10,9 @@ const SETTLE_MS = POINTER_TTL_MS + 1_000;
 export const snapshotKey = (site: string, id: string): string => `snapshots/${site}/${id}`;
 
 export interface SnapshotRequest {
-  /** The site's address, as the browser should open it. */
+  /** The site's public address. */
   url: string;
-  cookie: ScreenshotCookie;
+  cookie: () => Promise<ScreenshotCookie>;
   baseHost?: string;
   settleMs?: number;
 }
@@ -47,7 +47,7 @@ export async function takeSnapshot(
   }
 
   const picture = (await sitePicture(platform, site, url, baseHost)) ?? {
-    body: await screenshot(platform, url, cookie),
+    body: await screenshot(platform, platform.screenshotUrl?.(site) ?? url, cookie),
     contentType: 'image/jpeg',
   };
   const size = imageSize(picture.body);
@@ -66,7 +66,7 @@ export async function takeSnapshot(
   return meta.changes > 0;
 }
 
-function screenshot(platform: Platform, url: string, cookie: ScreenshotCookie) {
+function screenshot(platform: Platform, url: string, cookie: SnapshotRequest['cookie']) {
   if (!platform.screenshot) throw new Error('this runtime has no browser');
   return platform.screenshot(url, cookie);
 }

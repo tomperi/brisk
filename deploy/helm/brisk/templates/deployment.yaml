@@ -43,6 +43,9 @@ spec:
             {{- if .Values.config.snapshots }}
             - { name: SNAPSHOTS, value: {{ .Values.config.snapshots | quote }} }
             {{- end }}
+            {{- if .Values.config.snapshotBrowser }}
+            - { name: SNAPSHOT_BROWSER, value: {{ .Values.config.snapshotBrowser | quote }} }
+            {{- end }}
             - { name: ALLOWED_EMAILS, value: {{ .Values.config.allowedEmails | quote }} }
             - { name: ALLOWED_EMAIL_DOMAINS, value: {{ .Values.config.allowedEmailDomains | quote }} }
             - { name: STORAGE, value: {{ .Values.config.storage | quote }} }
@@ -72,6 +75,9 @@ spec:
             periodSeconds: 20
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
+        {{- with .Values.sidecars }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
       volumes:
         - name: data
           {{- if .Values.persistence.enabled }}
